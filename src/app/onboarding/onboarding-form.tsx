@@ -1,17 +1,24 @@
 "use client";
 
-import { useActionState, useMemo } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { pickInitialTimezone } from "@/lib/profile/timezone";
 import { saveOnboarding, type OnboardingState } from "./actions";
 
 export function OnboardingForm() {
   const [state, action, pending] = useActionState<OnboardingState, FormData>(saveOnboarding, { error: null });
-  const { zones, detected } = useMemo(() => {
-    const zones = Intl.supportedValuesOf("timeZone");
-    if (!zones.includes("UTC")) zones.push("UTC");
-    return { zones, detected: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  // Both start empty so the prerendered HTML bakes in nothing from the build machine; filled from the browser after mount.
+  const [zones, setZones] = useState<string[]>([]);
+  const [timezone, setTimezone] = useState("");
+  useEffect(() => {
+    const list = Intl.supportedValuesOf("timeZone");
+    const all = list.includes("UTC") ? list : [...list, "UTC"];
+    /* eslint-disable react-hooks/set-state-in-effect -- browser-only values, must be read after mount */
+    setZones(all);
+    setTimezone(pickInitialTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone, all));
+    /* eslint-enable react-hooks/set-state-in-effect */
   }, []);
 
   return (
@@ -25,9 +32,11 @@ export function OnboardingForm() {
         <select
           id="timezone"
           name="timezone"
-          defaultValue={detected}
+          value={timezone}
+          onChange={(e) => setTimezone(e.target.value)}
           className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
         >
+          {timezone ? null : <option value="">Detecting...</option>}
           {zones.map((z) => (
             <option key={z} value={z}>
               {z}
@@ -45,7 +54,7 @@ export function OnboardingForm() {
           {state.error}
         </p>
       ) : null}
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={pending || !timezone}>
         Continue
       </Button>
     </form>
