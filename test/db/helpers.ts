@@ -61,3 +61,16 @@ export async function asService(db: pg.Client): Promise<void> {
 export async function resetRole(db: pg.Client): Promise<void> {
   await db.query("reset role");
 }
+
+/** Opens a new, separate connection to the same database as `db` (for real concurrency tests). */
+export async function connectSameDb(db: pg.Client): Promise<pg.Client> {
+  const { host, port, user, database } = db as unknown as {
+    host: string;
+    port: number;
+    user: string;
+    database: string;
+  };
+  const client = new pg.Client({ host, port, user, database });
+  await client.connect();
+  return client;
+}
