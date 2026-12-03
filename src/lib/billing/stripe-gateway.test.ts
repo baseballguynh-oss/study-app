@@ -62,3 +62,32 @@ test("toSnapshot handles expanded customer, missing items and missing metadata",
     userIdFromMetadata: null,
   });
 });
+
+test("createCheckoutSession sends the parameters the webhook's user resolution depends on", async () => {
+  const calls: Stripe.Checkout.SessionCreateParams[] = [];
+  const stub = {
+    checkout: {
+      sessions: {
+        create: async (params: Stripe.Checkout.SessionCreateParams) => {
+          calls.push(params);
+          return { url: "https://checkout.stripe.test/cs_1" };
+        },
+      },
+    },
+  } as unknown as Stripe;
+  const out = await stripeGateway(stub, "whsec_test").createCheckoutSession({
+    customerId: "cus_1",
+    userId: "u1",
+    priceId: "price_1",
+    successUrl: "https://app.test/ok",
+    cancelUrl: "https://app.test/no",
+  });
+  expect(out.url).toBe("https://checkout.stripe.test/cs_1");
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject({
+    mode: "subscription",
+    customer: "cus_1",
+    client_reference_id: "u1",
+    subscription_data: { metadata: { user_id: "u1" } },
+  });
+});

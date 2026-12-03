@@ -85,24 +85,27 @@ export function supabaseBillingRepo(admin: SupabaseClient): BillingRepo {
       );
     },
     async addDuplicate(userId, subscriptionId) {
-      const current = await this.getSubscription(userId);
-      const ids = current?.duplicateSubscriptionIds ?? [];
-      if (ids.includes(subscriptionId)) return;
-      await upsert(userId, { duplicate_subscription_ids: [...ids, subscriptionId] }, "addDuplicate");
+      const { error } = await admin.rpc("add_duplicate_subscription", { p_user: userId, p_sub: subscriptionId });
+      check(error, "addDuplicate");
+    },
+    async removeDuplicate(userId, subscriptionId) {
+      const { error } = await admin.rpc("remove_duplicate_subscription", { p_user: userId, p_sub: subscriptionId });
+      check(error, "removeDuplicate");
     },
     async setPayerEmail(userId, email) {
       await upsert(userId, { payer_email: email }, "setPayerEmail");
     },
-    async hasProcessedEvent(id) {
-      const { data, error } = await admin.from("stripe_events").select("event_id").eq("event_id", id).maybeSingle();
-      check(error, "hasProcessedEvent");
-      return data !== null;
-    },
-    async markEventProcessed(id, type) {
-      const { error } = await admin
+    async claimEvent(id, type) {
+      const { data, error } = await admin
         .from("stripe_events")
-        .upsert({ event_id: id, type }, { onConflict: "event_id", ignoreDuplicates: true });
-      check(error, "markEventProcessed");
+        .upsert({ event_id: id, type }, { onConflict: "event_id", ignoreDuplicates: true })
+        .select("event_id");
+      check(error, "claimEvent");
+      return (data?.length ?? 0) > 0;
+    },
+    async releaseEvent(id) {
+      const { error } = await admin.from("stripe_events").delete().eq("event_id", id);
+      check(error, "releaseEvent");
     },
   };
 }

@@ -22,7 +22,10 @@ export type FakeBillingState = {
   subs: Map<string, Partial<SubscriptionRow>>;
   /** Subscriptions Stripe "knows about" for retrieveSubscription. */
   stripeSubscriptions: Map<string, SubscriptionSnapshot>;
+  /** Claimed (in-flight or processed) event ids → type. */
   processedEvents: Map<string, string>;
+  /** Number of retrieveSubscription calls. */
+  retrieveCalls: number;
 };
 
 export type FakeBilling = { repo: BillingRepo; gateway: BillingGateway; state: FakeBillingState };
@@ -51,6 +54,7 @@ export function makeFakeBilling(): FakeBilling {
     subs: new Map(),
     stripeSubscriptions: new Map(),
     processedEvents: new Map(),
+    retrieveCalls: 0,
   };
 
   const patch = (userId: string, p: Partial<SubscriptionRow>) =>
@@ -85,14 +89,21 @@ export function makeFakeBilling(): FakeBilling {
       const existing = state.subs.get(userId)?.duplicateSubscriptionIds ?? [];
       if (!existing.includes(subscriptionId)) patch(userId, { duplicateSubscriptionIds: [...existing, subscriptionId] });
     },
+    async removeDuplicate(userId, subscriptionId) {
+      const existing = state.subs.get(userId)?.duplicateSubscriptionIds;
+      if (existing?.includes(subscriptionId))
+        patch(userId, { duplicateSubscriptionIds: existing.filter((x) => x !== subscriptionId) });
+    },
     async setPayerEmail(userId, email) {
       patch(userId, { payerEmail: email });
     },
-    async hasProcessedEvent(id) {
-      return state.processedEvents.has(id);
-    },
-    async markEventProcessed(id, type) {
+    async claimEvent(id, type) {
+      if (state.processedEvents.has(id)) return false;
       state.processedEvents.set(id, type);
+      return true;
+    },
+    async releaseEvent(id) {
+      state.processedEvents.delete(id);
     },
   };
 
@@ -113,6 +124,7 @@ export function makeFakeBilling(): FakeBilling {
       return { url };
     },
     async retrieveSubscription(id) {
+      state.retrieveCalls++;
       const snap = state.stripeSubscriptions.get(id);
       if (!snap) throw new Error(`fake: no subscription ${id}`);
       return snap;
@@ -121,8 +133,10 @@ export function makeFakeBilling(): FakeBilling {
       state.portalSessions.push(a);
       return { url: `https://portal.stripe.test/${a.customerId}` };
     },
-    constructEvent(): Stripe.Event {
-      throw new Error("fake: constructEvent is not implemented");
+    /** Returns the JSON-parsed body when signature === "valid"; throws otherwise. */
+    constructEvent(rawBody, signature): Stripe.Event {
+      if (signature !== "valid") throw new Error("fake: invalid signature");
+      return JSON.parse(rawBody) as Stripe.Event;
     },
   };
 

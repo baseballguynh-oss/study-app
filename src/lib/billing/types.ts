@@ -44,10 +44,15 @@ export interface BillingRepo {
   setCustomerId(userId: string, customerId: string): Promise<void>;
   findUserByCustomer(customerId: string): Promise<string | null>;
   writeSubscription(userId: string, snap: SubscriptionSnapshot): Promise<void>;
+  /** Atomically appends the id to the user's duplicate list if absent. */
   addDuplicate(userId: string, subscriptionId: string): Promise<void>;
+  /** Atomically removes the id from the user's duplicate list (no-op if absent). */
+  removeDuplicate(userId: string, subscriptionId: string): Promise<void>;
   setPayerEmail(userId: string, email: string): Promise<void>;
-  hasProcessedEvent(id: string): Promise<boolean>;
-  markEventProcessed(id: string, type: string): Promise<void>;
+  /** Atomically records the event; true only if this call inserted it (false = already claimed/processed). */
+  claimEvent(id: string, type: string): Promise<boolean>;
+  /** Deletes a claim so Stripe's retry of a failed event is processed again. */
+  releaseEvent(id: string): Promise<void>;
 }
 
 export type CheckoutDeps = { repo: BillingRepo; gateway: BillingGateway; priceId: string; appUrl: string };
