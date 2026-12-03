@@ -18,3 +18,6 @@ test("rejects live Stripe keys", () => {
 test("RESEND_API_KEY is optional (console email in dev)", () => {
   expect(parseServerEnv(valid).RESEND_API_KEY).toBeUndefined();
 });
+test("blank RESEND_API_KEY (from .env.example) is treated as unset", () => {
+  expect(parseServerEnv({ ...valid, RESEND_API_KEY: "" }).RESEND_API_KEY).toBeUndefined();
+});

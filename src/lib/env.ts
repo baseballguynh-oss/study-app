@@ -11,7 +11,7 @@ const serverSchema = z.object({
   STRIPE_PRICE_ID: z.string().startsWith("price_"),
   APP_URL: z.string().url(),
   EMAIL_FROM: z.string().min(1),
-  RESEND_API_KEY: z.string().min(1).optional(),
+  RESEND_API_KEY: z.preprocess((v) => (v === "" ? undefined : v), z.string().min(1).optional()),
 });
 
 const publicSchema = serverSchema.pick({
