@@ -80,8 +80,10 @@ async function dispatch(deps: WebhookDeps, event: Stripe.Event): Promise<void> {
         deps.log?.("checkout_without_subscription", { eventId: event.id });
         return;
       }
-      const userId = await syncById(deps, event.id, subscriptionId, session.client_reference_id);
+      const syncedUserId = await syncById(deps, event.id, subscriptionId, session.client_reference_id);
       const parentLinkId = session.metadata?.parent_link_id;
+      // client_reference_id is always the student's id (set by startCheckout), so it wins even when the sync resolved nobody.
+      const userId = session.client_reference_id ?? syncedUserId;
       if (userId && parentLinkId && deps.onParentCheckoutCompleted) {
         await deps.onParentCheckoutCompleted({ parentLinkId, userId });
       }

@@ -283,3 +283,21 @@ test("unhandled event types → 200 and marked processed", async () => {
   expect(r.status).toBe(200);
   expect(f.state.processedEvents.get("evt_cc")).toBe("customer.created");
 });
+
+test("parent checkout with an unknown customer still calls the callback with client_reference_id", async () => {
+  f.state.stripeSubscriptions.set("sub_1", snap({ customerId: "cus_unknown" }));
+  const spy = vi.fn(async () => {});
+  const r = await handle(
+    f,
+    evt("checkout.session.completed", {
+      client_reference_id: "u1",
+      customer: "cus_unknown",
+      subscription: "sub_1",
+      metadata: { parent_link_id: "pl_1" },
+    }),
+    "valid",
+    { onParentCheckoutCompleted: spy },
+  );
+  expect(r.status).toBe(200);
+  expect(spy).toHaveBeenCalledWith({ parentLinkId: "pl_1", userId: "u1" });
+});

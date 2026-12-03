@@ -1,5 +1,5 @@
 import type Stripe from "stripe";
-import type { BillingGateway, BillingRepo, SubscriptionRow, SubscriptionSnapshot } from "./types";
+import type { BillingGateway, BillingRepo, ParentLink, SubscriptionRow, SubscriptionSnapshot } from "./types";
 
 export type FakeCustomer = { id: string; email: string; userId: string };
 export type FakeCheckoutSession = {
@@ -26,6 +26,8 @@ export type FakeBillingState = {
   processedEvents: Map<string, string>;
   /** Number of retrieveSubscription calls. */
   retrieveCalls: number;
+  /** Parent pay/manage links in creation order (ids pl_1, pl_2, ...). */
+  parentLinks: ParentLink[];
 };
 
 export type FakeBilling = { repo: BillingRepo; gateway: BillingGateway; state: FakeBillingState };
@@ -46,7 +48,7 @@ function toRow(userId: string, p: Partial<SubscriptionRow>): SubscriptionRow {
 }
 
 /** In-memory BillingRepo + BillingGateway with deterministic ids (cus_1, cs_1, ...). */
-export function makeFakeBilling(): FakeBilling {
+export function makeFakeBilling(now: () => Date = () => new Date()): FakeBilling {
   const state: FakeBillingState = {
     customers: [],
     checkoutSessions: [],
@@ -55,6 +57,7 @@ export function makeFakeBilling(): FakeBilling {
     stripeSubscriptions: new Map(),
     processedEvents: new Map(),
     retrieveCalls: 0,
+    parentLinks: [],
   };
 
   const patch = (userId: string, p: Partial<SubscriptionRow>) =>
@@ -104,6 +107,29 @@ export function makeFakeBilling(): FakeBilling {
     },
     async releaseEvent(id) {
       state.processedEvents.delete(id);
+    },
+    async createParentLink(a) {
+      if (state.parentLinks.some((l) => l.tokenHash === a.tokenHash)) throw new Error("fake: duplicate token_hash");
+      const id = `pl_${state.parentLinks.length + 1}`;
+      state.parentLinks.push({ id, ...a, usedAt: null, createdAt: now() });
+      return id;
+    },
+    async findParentLinkByHash(hash) {
+      const l = state.parentLinks.find((x) => x.tokenHash === hash);
+      return l ? { ...l } : null;
+    },
+    async getParentLink(id) {
+      const l = state.parentLinks.find((x) => x.id === id);
+      return l ? { ...l } : null;
+    },
+    async markParentLinkUsed(id, at) {
+      const l = state.parentLinks.find((x) => x.id === id);
+      if (!l || l.usedAt) return false;
+      l.usedAt = at;
+      return true;
+    },
+    async countPayLinksSince(userId, since) {
+      return state.parentLinks.filter((l) => l.userId === userId && l.kind === "pay" && l.createdAt >= since).length;
     },
   };
 

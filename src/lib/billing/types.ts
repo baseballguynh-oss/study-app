@@ -22,6 +22,19 @@ export type SubscriptionRow = {
   duplicateSubscriptionIds: string[];
 };
 
+export type ParentLinkKind = "pay" | "manage";
+
+export type ParentLink = {
+  id: string;
+  userId: string;
+  kind: ParentLinkKind;
+  tokenHash: string;
+  parentEmail: string;
+  expiresAt: Date;
+  usedAt: Date | null;
+  createdAt: Date;
+};
+
 export interface BillingGateway {
   createCustomer(a: { email: string; userId: string }): Promise<string>;
   updateCustomerEmail(customerId: string, email: string): Promise<void>;
@@ -53,6 +66,19 @@ export interface BillingRepo {
   claimEvent(id: string, type: string): Promise<boolean>;
   /** Deletes a claim so Stripe's retry of a failed event is processed again. */
   releaseEvent(id: string): Promise<void>;
+  createParentLink(a: {
+    userId: string;
+    kind: ParentLinkKind;
+    tokenHash: string;
+    parentEmail: string;
+    expiresAt: Date;
+  }): Promise<string>;
+  findParentLinkByHash(hash: string): Promise<ParentLink | null>;
+  getParentLink(id: string): Promise<ParentLink | null>;
+  /** Atomically sets used_at if still unset; false if it was already used (or does not exist). */
+  markParentLinkUsed(id: string, at: Date): Promise<boolean>;
+  /** Number of pay links (not manage links) created for the student at or after `since`. */
+  countPayLinksSince(userId: string, since: Date): Promise<number>;
 }
 
 export type CheckoutDeps = { repo: BillingRepo; gateway: BillingGateway; priceId: string; appUrl: string };

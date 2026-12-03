@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { BillingRepo, SubscriptionRow } from "./types";
+import type { BillingRepo, ParentLink, ParentLinkKind, SubscriptionRow } from "./types";
 
 type DbRow = {
   user_id: string;
@@ -27,6 +27,32 @@ function fromDb(r: DbRow): SubscriptionRow {
     cancelAtPeriodEnd: r.cancel_at_period_end,
     payerEmail: r.payer_email,
     duplicateSubscriptionIds: r.duplicate_subscription_ids,
+  };
+}
+
+type LinkRow = {
+  id: string;
+  user_id: string;
+  kind: ParentLinkKind;
+  token_hash: string;
+  parent_email: string;
+  expires_at: string;
+  used_at: string | null;
+  created_at: string;
+};
+
+const LINK_COLUMNS = "id, user_id, kind, token_hash, parent_email, expires_at, used_at, created_at";
+
+function linkFromDb(r: LinkRow): ParentLink {
+  return {
+    id: r.id,
+    userId: r.user_id,
+    kind: r.kind,
+    tokenHash: r.token_hash,
+    parentEmail: r.parent_email,
+    expiresAt: new Date(r.expires_at),
+    usedAt: r.used_at ? new Date(r.used_at) : null,
+    createdAt: new Date(r.created_at),
   };
 }
 
@@ -106,6 +132,51 @@ export function supabaseBillingRepo(admin: SupabaseClient): BillingRepo {
     async releaseEvent(id) {
       const { error } = await admin.from("stripe_events").delete().eq("event_id", id);
       check(error, "releaseEvent");
+    },
+    async createParentLink(a) {
+      const { data, error } = await admin
+        .from("parent_links")
+        .insert({
+          user_id: a.userId,
+          kind: a.kind,
+          token_hash: a.tokenHash,
+          parent_email: a.parentEmail,
+          expires_at: a.expiresAt.toISOString(),
+        })
+        .select("id")
+        .single();
+      check(error, "createParentLink");
+      return data!.id as string;
+    },
+    async findParentLinkByHash(hash) {
+      const { data, error } = await admin.from("parent_links").select(LINK_COLUMNS).eq("token_hash", hash).maybeSingle();
+      check(error, "findParentLinkByHash");
+      return data ? linkFromDb(data as LinkRow) : null;
+    },
+    async getParentLink(id) {
+      const { data, error } = await admin.from("parent_links").select(LINK_COLUMNS).eq("id", id).maybeSingle();
+      check(error, "getParentLink");
+      return data ? linkFromDb(data as LinkRow) : null;
+    },
+    async markParentLinkUsed(id, at) {
+      const { data, error } = await admin
+        .from("parent_links")
+        .update({ used_at: at.toISOString() })
+        .eq("id", id)
+        .is("used_at", null)
+        .select("id");
+      check(error, "markParentLinkUsed");
+      return (data?.length ?? 0) > 0;
+    },
+    async countPayLinksSince(userId, since) {
+      const { count, error } = await admin
+        .from("parent_links")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", userId)
+        .eq("kind", "pay")
+        .gte("created_at", since.toISOString());
+      check(error, "countPayLinksSince");
+      return count ?? 0;
     },
   };
 }

@@ -46,6 +46,18 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
    - `RESEND_API_KEY` - optional; without it, emails are logged to the console
 3. `npm run dev`
 
+### Stripe (test mode)
+
+1. In the Stripe dashboard (test mode), create a product with a recurring **$9.99 / month** price and set its id as `STRIPE_PRICE_ID`.
+2. Enable the Customer Portal (Settings, Billing, Customer portal) with **cancel subscription** and **update payment method** turned on.
+3. Forward webhooks locally and copy the printed signing secret into `STRIPE_WEBHOOK_SECRET`:
+   ```
+   stripe listen --forward-to localhost:3000/api/stripe/webhook --events checkout.session.completed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,invoice.paid,invoice.payment_failed
+   ```
+4. Test cards: `4242 4242 4242 4242` succeeds; `4000 0000 0000 0341` attaches fine but fails on renewal (use it to test past-due handling).
+
+"Ask a parent to pay" emails go through Resend when `RESEND_API_KEY` is set; otherwise only the recipient and subject are logged to the console (the pay link is not printed, so set the key to test the full flow).
+
 ## Scripts
 
 - `npm test` - unit + db tests; `npm run test:unit`, `npm run test:db`
