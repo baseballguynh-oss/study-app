@@ -1,6 +1,6 @@
 # Study App — Design
 
-Status: draft for approval · 2026-12-03
+Status: awaiting owner approval · 2026-12-03
 Working name: **Study App** (placeholder — final name is open)
 
 Legend: **[owner]** = decided by the product owner in conversation. **[call]** = builder/designer's call, open to correction.
@@ -39,6 +39,8 @@ It is the owner's personal learning project, but every decision is made **as if 
 
 ## 3. Constraints
 
+- **Market: US only for v1 [owner].** USD pricing, US privacy pages, 13+ age gate. EU/UK would need parental-consent flows and are out of scope.
+- **Money: Stripe test mode on Vercel's free (Hobby) plan [owner].** No real charges until a later go-live; a written go-live checklist (Vercel Pro, Stripe live keys + webhook endpoint, Google verification, legal pages) is part of milestone 10.
 - **Stack is fixed [owner]:** Next.js (App Router) + Tailwind + shadcn/ui; Supabase (Postgres, Auth with email + Google OAuth); Stripe (Checkout + webhooks); Anthropic Claude API.
 - **Google verification:** Classroom scopes are *sensitive*. Publishing requires Google OAuth app verification (privacy policy, homepage, demo video). Until verified, the app runs in "testing" mode (≤100 named test users) — fine for development.
 - **School admin blocks:** many Workspace for Education domains block unapproved third-party apps. The app must work fully without Classroom (manual entry). **[call]**
