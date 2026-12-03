@@ -84,3 +84,21 @@ test.each([null, undefined, ""])("checkoutResponse: 400 EMAIL_REQUIRED for email
   expect(await res.json()).toEqual({ code: "EMAIL_REQUIRED" });
   expect(f.state.customers).toHaveLength(0);
 });
+
+test("student checkout uses the student success and cancel URLs", async () => {
+  const f = makeFakeBilling();
+  await startCheckout(deps(f), { userId: "u1", email: "s@x.com" });
+  expect(f.state.checkoutSessions[0]).toMatchObject({
+    successUrl: "http://localhost:3000/billing/success?session_id={CHECKOUT_SESSION_ID}",
+    cancelUrl: "http://localhost:3000/dashboard?checkout=canceled",
+  });
+});
+
+test("parent payer is sent to the public /pay/thanks and /pay/canceled pages", async () => {
+  const f = makeFakeBilling();
+  await startCheckout(deps(f), { userId: "u1", email: "s@x.com", payer: { email: "p@x.com", parentLinkId: "pl_1" } });
+  expect(f.state.checkoutSessions[0]).toMatchObject({
+    successUrl: "http://localhost:3000/pay/thanks",
+    cancelUrl: "http://localhost:3000/pay/canceled",
+  });
+});

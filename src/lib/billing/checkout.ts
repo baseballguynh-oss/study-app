@@ -23,8 +23,9 @@ export async function startCheckout(
     customerId,
     userId: a.userId,
     priceId,
-    successUrl: `${appUrl}/billing/success?session_id={CHECKOUT_SESSION_ID}`,
-    cancelUrl: `${appUrl}/dashboard?checkout=canceled`,
+    // Parents have no account: the student pages would bounce them to /login, so they get public /pay pages.
+    successUrl: a.payer ? `${appUrl}/pay/thanks` : `${appUrl}/billing/success?session_id={CHECKOUT_SESSION_ID}`,
+    cancelUrl: a.payer ? `${appUrl}/pay/canceled` : `${appUrl}/dashboard?checkout=canceled`,
     metadata: a.payer ? { parent_link_id: a.payer.parentLinkId } : undefined,
   });
   return { kind: "redirect", url: session.url };

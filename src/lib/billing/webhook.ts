@@ -22,30 +22,42 @@ function idOf(v: string | { id: string } | null | undefined): string | null {
  * Brings the user's stored subscription in line with a freshly fetched Stripe subscription.
  * A non-premium snapshot never overwrites a different premium subscription.
  */
-async function syncSubscription(repo: BillingRepo, gateway: BillingGateway, userId: string, snap: SubscriptionSnapshot) {
+type SyncOutcome = "stored" | "duplicate";
+
+async function syncSubscription(
+  deps: WebhookDeps,
+  eventId: string,
+  userId: string,
+  snap: SubscriptionSnapshot,
+): Promise<SyncOutcome> {
+  const { repo, gateway } = deps;
   const stored = await repo.getSubscription(userId);
 
   if (stored?.stripeSubscriptionId && snap.id !== stored.stripeSubscriptionId && isPremiumStatus(stored.status)) {
     // The student already has a live subscription; the snapshot is a duplicate or a late event for another one.
-    if (isPremiumStatus(snap.status)) await repo.addDuplicate(userId, snap.id);
-    else await repo.removeDuplicate(userId, snap.id);
-    return;
+    if (isPremiumStatus(snap.status)) {
+      await repo.addDuplicate(userId, snap.id);
+      deps.log?.("duplicate_subscription_needs_refund", { eventId, subscriptionId: snap.id, userId });
+    } else await repo.removeDuplicate(userId, snap.id);
+    return "duplicate";
   }
 
+  // writeSubscription also records the customer id, so a duplicate on another customer never overwrites it.
   await repo.writeSubscription(userId, snap);
   const duplicates = (stored?.duplicateSubscriptionIds ?? []).filter((d) => d !== snap.id);
   if (stored?.duplicateSubscriptionIds.includes(snap.id)) await repo.removeDuplicate(userId, snap.id);
 
-  if (isPremiumStatus(snap.status)) return;
+  if (isPremiumStatus(snap.status)) return "stored";
   // The stored subscription is dead: promote a still-live duplicate so the student keeps access.
   for (const dupId of duplicates) {
     const dup = await gateway.retrieveSubscription(dupId);
     if (isPremiumStatus(dup.status)) {
       await repo.writeSubscription(userId, dup);
       await repo.removeDuplicate(userId, dupId);
-      return;
+      return "stored";
     }
   }
+  return "stored";
 }
 
 async function syncById(
@@ -53,22 +65,15 @@ async function syncById(
   eventId: string,
   subscriptionId: string,
   knownUserId: string | null,
-): Promise<string | null> {
+): Promise<{ userId: string; outcome: SyncOutcome } | null> {
   const { repo, gateway, log } = deps;
   const snap = await gateway.retrieveSubscription(subscriptionId); // never trust the payload's state
-  let userId = knownUserId;
-  if (userId) {
-    await repo.setCustomerId(userId, snap.customerId);
-  } else {
-    userId = (await repo.findUserByCustomer(snap.customerId)) ?? snap.userIdFromMetadata;
-    if (!userId) {
-      log?.("unknown_customer", { eventId, subscriptionId });
-      return null;
-    }
-    await repo.setCustomerId(userId, snap.customerId);
+  const userId = knownUserId ?? (await repo.findUserByCustomer(snap.customerId)) ?? snap.userIdFromMetadata;
+  if (!userId) {
+    log?.("unknown_customer", { eventId, subscriptionId });
+    return null;
   }
-  await syncSubscription(repo, gateway, userId, snap);
-  return userId;
+  return { userId, outcome: await syncSubscription(deps, eventId, userId, snap) };
 }
 
 async function dispatch(deps: WebhookDeps, event: Stripe.Event): Promise<void> {
@@ -80,10 +85,15 @@ async function dispatch(deps: WebhookDeps, event: Stripe.Event): Promise<void> {
         deps.log?.("checkout_without_subscription", { eventId: event.id });
         return;
       }
-      const syncedUserId = await syncById(deps, event.id, subscriptionId, session.client_reference_id);
+      const synced = await syncById(deps, event.id, subscriptionId, session.client_reference_id);
       const parentLinkId = session.metadata?.parent_link_id;
       // client_reference_id is always the student's id (set by startCheckout), so it wins even when the sync resolved nobody.
-      const userId = session.client_reference_id ?? syncedUserId;
+      const userId = session.client_reference_id ?? synced?.userId;
+      if (userId && parentLinkId && synced?.outcome === "duplicate") {
+        // The parent paid for a second subscription: the student already has one, so no "activated" email.
+        deps.log?.("parent_checkout_duplicate_subscription", { eventId: event.id, parentLinkId, subscriptionId, userId });
+        return;
+      }
       if (userId && parentLinkId && deps.onParentCheckoutCompleted) {
         await deps.onParentCheckoutCompleted({ parentLinkId, userId });
       }

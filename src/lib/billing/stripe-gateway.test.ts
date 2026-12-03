@@ -81,6 +81,7 @@ test("createCheckoutSession sends the parameters the webhook's user resolution d
     priceId: "price_1",
     successUrl: "https://app.test/ok",
     cancelUrl: "https://app.test/no",
+    metadata: { parent_link_id: "pl_1" },
   });
   expect(out.url).toBe("https://checkout.stripe.test/cs_1");
   expect(calls).toHaveLength(1);
@@ -89,5 +90,6 @@ test("createCheckoutSession sends the parameters the webhook's user resolution d
     customer: "cus_1",
     client_reference_id: "u1",
     subscription_data: { metadata: { user_id: "u1" } },
+    metadata: { user_id: "u1", parent_link_id: "pl_1" },
   });
 });

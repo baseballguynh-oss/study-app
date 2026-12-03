@@ -301,3 +301,50 @@ test("parent checkout with an unknown customer still calls the callback with cli
   expect(r.status).toBe(200);
   expect(spy).toHaveBeenCalledWith({ parentLinkId: "pl_1", userId: "u1" });
 });
+
+test("a duplicate on a different customer does not overwrite the stored customer id", async () => {
+  f.state.subs.set("u1", row({ stripeSubscriptionId: "sub_1", status: "active", stripeCustomerId: "cus_1" }));
+  f.state.stripeSubscriptions.set(
+    "sub_2",
+    snap({ id: "sub_2", status: "active", customerId: "cus_2", userIdFromMetadata: "u1" }),
+  );
+  await handle(f, evt("customer.subscription.created", { id: "sub_2", customer: "cus_2" }));
+  expect(f.state.subs.get("u1")).toMatchObject({
+    stripeCustomerId: "cus_1",
+    stripeSubscriptionId: "sub_1",
+    duplicateSubscriptionIds: ["sub_2"],
+  });
+});
+
+test("a flagged duplicate is logged with ids only", async () => {
+  f.state.subs.set("u1", row({ stripeSubscriptionId: "sub_1", status: "active" }));
+  f.state.stripeSubscriptions.set("sub_2", snap({ id: "sub_2", status: "active", customerId: "cus_1" }));
+  const log = vi.fn();
+  await handle(f, evt("customer.subscription.created", { id: "sub_2", customer: "cus_1" }, "evt_dup"), "valid", { log });
+  expect(log).toHaveBeenCalledWith("duplicate_subscription_needs_refund", {
+    eventId: "evt_dup",
+    subscriptionId: "sub_2",
+    userId: "u1",
+  });
+});
+
+test("parent checkout whose subscription became a duplicate skips the parent callback", async () => {
+  f.state.subs.set("u1", row({ stripeSubscriptionId: "sub_1", status: "active" }));
+  f.state.stripeSubscriptions.set("sub_2", snap({ id: "sub_2", status: "active", customerId: "cus_1" }));
+  const spy = vi.fn(async () => {});
+  const log = vi.fn();
+  const r = await handle(
+    f,
+    evt("checkout.session.completed", {
+      client_reference_id: "u1",
+      customer: "cus_1",
+      subscription: "sub_2",
+      metadata: { parent_link_id: "pl_1" },
+    }),
+    "valid",
+    { onParentCheckoutCompleted: spy, log },
+  );
+  expect(r.status).toBe(200);
+  expect(spy).not.toHaveBeenCalled();
+  expect(log).toHaveBeenCalledWith("parent_checkout_duplicate_subscription", expect.objectContaining({ subscriptionId: "sub_2", userId: "u1" }));
+});

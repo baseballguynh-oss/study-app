@@ -31,7 +31,7 @@ export function stripeGateway(stripe: Stripe, webhookSecret: string): BillingGat
         client_reference_id: a.userId,
         line_items: [{ price: a.priceId, quantity: 1 }],
         subscription_data: { metadata: { user_id: a.userId } },
-        metadata: a.metadata,
+        metadata: { ...a.metadata, user_id: a.userId },
         allow_promotion_codes: false,
         success_url: a.successUrl,
         cancel_url: a.cancelUrl,
