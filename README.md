@@ -50,3 +50,10 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 
 - `npm test` - unit + db tests; `npm run test:unit`, `npm run test:db`
 - `npm run typecheck`, `npm run lint`
+
+## Supabase project setup
+
+1. Create a Supabase project (or run `supabase start` locally) and copy its URL, anon key and service-role key into `.env.local`.
+2. Authentication > Providers: enable **Email** and **Google** (add the Google OAuth client ID and secret).
+3. Authentication > URL Configuration: add `<APP_URL>/auth/callback` (e.g. `http://localhost:3000/auth/callback`) to the redirect URLs.
+4. Apply the migrations: `supabase db push`.

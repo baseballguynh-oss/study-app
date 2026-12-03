@@ -1,0 +1,53 @@
+"use client";
+
+import { useActionState, useMemo } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { saveOnboarding, type OnboardingState } from "./actions";
+
+export function OnboardingForm() {
+  const [state, action, pending] = useActionState<OnboardingState, FormData>(saveOnboarding, { error: null });
+  const { zones, detected } = useMemo(() => {
+    const zones = Intl.supportedValuesOf("timeZone");
+    if (!zones.includes("UTC")) zones.push("UTC");
+    return { zones, detected: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  }, []);
+
+  return (
+    <form action={action} className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="displayName">Display name</Label>
+        <Input id="displayName" name="displayName" autoComplete="nickname" maxLength={60} />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="timezone">Time zone</Label>
+        <select
+          id="timezone"
+          name="timezone"
+          defaultValue={detected}
+          className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
+        >
+          {zones.map((z) => (
+            <option key={z} value={z}>
+              {z}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="flex items-center gap-2">
+        <input id="ageConfirmed" name="ageConfirmed" type="checkbox" className="size-4" />
+        <Label htmlFor="ageConfirmed">I am 13 or older</Label>
+      </div>
+      <p className="text-sm text-muted-foreground">You must be 13 or older to use Study App.</p>
+      {state.error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {state.error}
+        </p>
+      ) : null}
+      <Button type="submit" disabled={pending}>
+        Continue
+      </Button>
+    </form>
+  );
+}
