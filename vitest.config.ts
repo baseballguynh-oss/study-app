@@ -7,8 +7,6 @@ const alias = { "@": path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 
 export default defineConfig({
   test: {
-    // Task 2 adds the first DB tests; until then an empty run must pass.
-    passWithNoTests: true,
     projects: [
       {
         plugins: [react()],
