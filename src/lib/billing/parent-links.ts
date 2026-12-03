@@ -51,17 +51,16 @@ export async function requestParentPayLink(
   if (isPremiumStatus(sub?.status)) return { kind: "already_premium" };
 
   const t = now();
-  const recent = await repo.countPayLinksSince(a.userId, new Date(t.getTime() - DAY_MS));
-  if (recent >= PARENT_LINKS_PER_DAY) return { kind: "rate_limited" };
-
   const token = newToken();
-  await repo.createParentLink({
+  const id = await repo.createPayLinkIfAllowed({
     userId: a.userId,
-    kind: "pay",
     tokenHash: hashToken(token),
     parentEmail,
     expiresAt: new Date(t.getTime() + PARENT_PAY_LINK_TTL_DAYS * DAY_MS),
+    since: new Date(t.getTime() - DAY_MS),
+    limit: PARENT_LINKS_PER_DAY,
   });
+  if (id === null) return { kind: "rate_limited" };
   await deps.email.send({
     to: parentEmail,
     subject: `${deps.studentName} is asking you to pay for Study App Premium`,

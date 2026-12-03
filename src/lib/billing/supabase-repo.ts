@@ -168,15 +168,17 @@ export function supabaseBillingRepo(admin: SupabaseClient): BillingRepo {
       check(error, "markParentLinkUsed");
       return (data?.length ?? 0) > 0;
     },
-    async countPayLinksSince(userId, since) {
-      const { count, error } = await admin
-        .from("parent_links")
-        .select("id", { count: "exact", head: true })
-        .eq("user_id", userId)
-        .eq("kind", "pay")
-        .gte("created_at", since.toISOString());
-      check(error, "countPayLinksSince");
-      return count ?? 0;
+    async createPayLinkIfAllowed(a) {
+      const { data, error } = await admin.rpc("create_pay_link_if_allowed", {
+        p_user: a.userId,
+        p_token_hash: a.tokenHash,
+        p_parent_email: a.parentEmail,
+        p_expires_at: a.expiresAt.toISOString(),
+        p_since: a.since.toISOString(),
+        p_limit: a.limit,
+      });
+      check(error, "createPayLinkIfAllowed");
+      return (data as string | null) ?? null;
     },
   };
 }

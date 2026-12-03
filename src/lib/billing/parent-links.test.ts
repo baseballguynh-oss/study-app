@@ -215,3 +215,13 @@ test("emails never contain the other token type", async () => {
   await sentToken();
   expect(mail.sent[0].text).not.toContain("/pay/manage/");
 });
+
+test("5 concurrent requests yield exactly 3 sent and 2 rate limited", async () => {
+  const rs = await Promise.all(
+    Array.from({ length: 5 }, (_, i) => requestParentPayLink(d, { userId: "u1", parentEmail: `p${i}@x.com` })),
+  );
+  expect(rs.filter((r) => r.kind === "sent")).toHaveLength(3);
+  expect(rs.filter((r) => r.kind === "rate_limited")).toHaveLength(2);
+  expect(mail.sent).toHaveLength(3);
+  expect(f.state.parentLinks.filter((l) => l.kind === "pay")).toHaveLength(3);
+});

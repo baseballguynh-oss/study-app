@@ -128,8 +128,24 @@ export function makeFakeBilling(now: () => Date = () => new Date()): FakeBilling
       l.usedAt = at;
       return true;
     },
-    async countPayLinksSince(userId, since) {
-      return state.parentLinks.filter((l) => l.userId === userId && l.kind === "pay" && l.createdAt >= since).length;
+    // Deliberately synchronous between the count and the push: this is the atomicity the real RPC provides.
+    async createPayLinkIfAllowed(a) {
+      const count = state.parentLinks.filter(
+        (l) => l.userId === a.userId && l.kind === "pay" && l.createdAt >= a.since,
+      ).length;
+      if (count >= a.limit) return null;
+      const id = `pl_${state.parentLinks.length + 1}`;
+      state.parentLinks.push({
+        id,
+        userId: a.userId,
+        kind: "pay",
+        tokenHash: a.tokenHash,
+        parentEmail: a.parentEmail,
+        expiresAt: a.expiresAt,
+        usedAt: null,
+        createdAt: now(),
+      });
+      return id;
     },
   };
 

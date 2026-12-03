@@ -77,8 +77,18 @@ export interface BillingRepo {
   getParentLink(id: string): Promise<ParentLink | null>;
   /** Atomically sets used_at if still unset; false if it was already used (or does not exist). */
   markParentLinkUsed(id: string, at: Date): Promise<boolean>;
-  /** Number of pay links (not manage links) created for the student at or after `since`. */
-  countPayLinksSince(userId: string, since: Date): Promise<number>;
+  /**
+   * Atomically inserts a pay link only if the student has fewer than `limit` pay links created at or after
+   * `since`. Returns the new id, or null when the limit is reached.
+   */
+  createPayLinkIfAllowed(a: {
+    userId: string;
+    tokenHash: string;
+    parentEmail: string;
+    expiresAt: Date;
+    since: Date;
+    limit: number;
+  }): Promise<string | null>;
 }
 
 export type CheckoutDeps = { repo: BillingRepo; gateway: BillingGateway; priceId: string; appUrl: string };
