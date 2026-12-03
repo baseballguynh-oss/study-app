@@ -1,5 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
-import { accessFrom, type UserAccess } from "@/lib/auth/access";
+import { accessFrom, classifyAuthError, type UserAccess } from "@/lib/auth/access";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { publicEnv } from "@/lib/env";
@@ -28,16 +28,22 @@ export async function getCurrentUserId(): Promise<string | null> {
   return error ? null : (data.user?.id ?? null);
 }
 
-/** Verified user plus onboarding state. Server routes that need the 13+ gate must use this. */
+/**
+ * Verified user plus onboarding state. Server routes that need the 13+ gate must use this.
+ * Throws on auth or database outages so they are never mistaken for signed-out or not-onboarded.
+ */
 export async function getUserAccess(): Promise<UserAccess> {
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user) return { kind: "signed_out" };
-  const { data: profile } = await supabase
+  const kind = classifyAuthError(error);
+  if (kind === "throw") throw new Error(`auth.getUser failed: ${error?.message ?? "unknown error"}`);
+  if (kind === "signed_out" || !data.user) return { kind: "signed_out" };
+  const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("onboarded_at")
     .eq("id", data.user.id)
     .maybeSingle();
+  if (profileError) throw new Error(`profile lookup failed: ${profileError.message}`);
   return accessFrom(data.user, profile);
 }
 

@@ -95,3 +95,21 @@ test("handler errors are not swallowed as gate failures", async () => {
     withAiGate("study_guide", handler, { deps: { getAccess: ok, repo: fakeRepo({ premium: true }) } })(req()),
   ).rejects.toThrow("boom");
 });
+
+test("getAccess throws (auth outage): 503 GATE_UNAVAILABLE, handler and repo not called", async () => {
+  const handler = okHandler();
+  const repo = fakeRepo({ premium: true });
+  const res = await withAiGate("help", handler, {
+    getThreadId: async () => "t",
+    deps: {
+      getAccess: async () => {
+        throw new Error("auth down");
+      },
+      repo,
+    },
+  })(req());
+  expect(res.status).toBe(503);
+  expect(await res.json()).toEqual({ code: "GATE_UNAVAILABLE" });
+  expect(handler).not.toHaveBeenCalled();
+  expect(repo.calls.isPremium + repo.calls.consumeHelpUse + repo.calls.aiMessagesToday).toBe(0);
+});

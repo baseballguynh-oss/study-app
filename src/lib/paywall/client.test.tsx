@@ -74,7 +74,7 @@ test("429 FAIR_USE_LIMIT shows a toast and no modal", async () => {
   );
   setup();
   await userEvent.click(screen.getByRole("button", { name: "call ai" }));
-  expect(await screen.findByText("You've hit today's limit. It resets tomorrow.")).toBeInTheDocument();
+  expect(await screen.findByText("You've hit today's limit. Try again later.")).toBeInTheDocument();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 

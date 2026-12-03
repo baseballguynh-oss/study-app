@@ -17,3 +17,14 @@ export function accessDeniedResponse(a: Exclude<UserAccess, { kind: "ok" }>): Re
     ? Response.json({ code: "SIGNED_OUT" }, { status: 401 })
     : Response.json({ code: "ONBOARDING_REQUIRED" }, { status: 403 });
 }
+
+/**
+ * Decides what an auth.getUser() error means. "No or invalid session" is a normal signed-out state;
+ * anything else (network failure, 5xx, unknown) is an outage and must not be reported as signed out.
+ */
+export function classifyAuthError(error: { name?: string; status?: number } | null): "signed_out" | "throw" | "none" {
+  if (!error) return "none";
+  if (error.name === "AuthSessionMissingError") return "signed_out";
+  if (error.status === 400 || error.status === 401 || error.status === 403) return "signed_out";
+  return "throw";
+}

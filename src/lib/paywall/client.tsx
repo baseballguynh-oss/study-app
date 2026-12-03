@@ -39,7 +39,7 @@ export function PaywallProvider({ children }: { children: ReactNode }) {
     } else if (res.status === 429) {
       const body = (await readBody(res)) as FairUseBody | null;
       if (body?.code === "FAIR_USE_LIMIT") {
-        toast("You've hit today's limit. It resets tomorrow.");
+        toast("You've hit today's limit. Try again later.");
       }
     }
     return res;

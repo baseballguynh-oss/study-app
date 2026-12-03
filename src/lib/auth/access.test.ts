@@ -1,4 +1,4 @@
-import { accessDeniedResponse, accessFrom } from "./access";
+import { accessDeniedResponse, accessFrom, classifyAuthError } from "./access";
 
 test("signed out when there is no user", () => expect(accessFrom(null, null)).toEqual({ kind: "signed_out" }));
 test("missing profile counts as not onboarded", () =>
@@ -18,3 +18,15 @@ test("not onboarded -> 403 ONBOARDING_REQUIRED", async () => {
   expect(r.status).toBe(403);
   expect(await r.json()).toEqual({ code: "ONBOARDING_REQUIRED" });
 });
+
+test.each([
+  [null, "none"],
+  [{ name: "AuthSessionMissingError" }, "signed_out"],
+  [{ name: "AuthApiError", status: 400 }, "signed_out"],
+  [{ name: "AuthApiError", status: 401 }, "signed_out"],
+  [{ name: "AuthApiError", status: 403 }, "signed_out"],
+  [{ name: "AuthApiError", status: 500 }, "throw"],
+  [{ name: "AuthApiError", status: 503 }, "throw"],
+  [{ name: "AuthRetryableFetchError", status: 0 }, "throw"],
+  [{ name: "AuthUnknownError" }, "throw"],
+] as const)("classifyAuthError(%j) -> %s", (err, expected) => expect(classifyAuthError(err)).toBe(expected));

@@ -84,3 +84,24 @@ test("repo errors propagate (never fail open)", async () => {
   };
   await expect(gateAi(repo, { userId: "u", feature: "help", threadId: "t" })).rejects.toThrow("db down");
 });
+
+test("same thread twice: second call is not charged", async () => {
+  const repo = fakeRepo({ usesLeft: 3 });
+  const args = { userId: "u", feature: "help", threadId: "t" } as const;
+  expect(await gateAi(repo, args)).toEqual({ ok: true, premium: false, charged: true, remaining: 2 });
+  expect(await gateAi(repo, args)).toEqual({ ok: true, premium: false, charged: false, remaining: 2 });
+});
+
+test("0 left but the thread was already charged: allowed", async () => {
+  const repo = fakeRepo({ usesLeft: 1 });
+  const args = { userId: "u", feature: "help", threadId: "t" } as const;
+  await gateAi(repo, args);
+  expect(await gateAi(repo, args)).toEqual({ ok: true, premium: false, charged: false, remaining: 0 });
+  expect((await gateAi(repo, { ...args, threadId: "other" })).ok).toBe(false);
+});
+
+test("fakeRepo resetsAt option is returned", async () => {
+  const resetsAt = new Date("2026-12-04T08:00:00Z");
+  const r = await gateAi(fakeRepo({ usesLeft: 0, resetsAt }), { userId: "u", feature: "help", threadId: "t" });
+  expect(r).toMatchObject({ body: { resetsAt: "2026-12-04T08:00:00.000Z" } });
+});
