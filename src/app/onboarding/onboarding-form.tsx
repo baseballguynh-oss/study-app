@@ -4,7 +4,7 @@ import { useActionState, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { pickInitialTimezone } from "@/lib/profile/timezone";
+import { pickInitialTimezone, timezoneOptions } from "@/lib/profile/timezone";
 import { saveOnboarding, type OnboardingState } from "./actions";
 
 export function OnboardingForm() {
@@ -14,10 +14,11 @@ export function OnboardingForm() {
   const [timezone, setTimezone] = useState("");
   useEffect(() => {
     const list = Intl.supportedValuesOf("timeZone");
-    const all = list.includes("UTC") ? list : [...list, "UTC"];
+    const initial = pickInitialTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone, list);
+    const all = timezoneOptions(list, initial);
     /* eslint-disable react-hooks/set-state-in-effect -- browser-only values, must be read after mount */
     setZones(all);
-    setTimezone(pickInitialTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone, all));
+    setTimezone(initial);
     /* eslint-enable react-hooks/set-state-in-effect */
   }, []);
 

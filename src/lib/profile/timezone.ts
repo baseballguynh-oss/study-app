@@ -1,31 +1,22 @@
 const FALLBACK = "America/New_York";
 
-const LEGACY_ALIASES: Record<string, string> = {
-  "Asia/Calcutta": "Asia/Kolkata",
-  "US/Eastern": "America/New_York",
-  "US/Central": "America/Chicago",
-  "US/Mountain": "America/Denver",
-  "US/Pacific": "America/Los_Angeles",
-  "US/Alaska": "America/Anchorage",
-  "US/Hawaii": "Pacific/Honolulu",
-  "US/Arizona": "America/Phoenix",
-};
-
-function canonical(tz: string): string | undefined {
+/** True for any zone the runtime's Intl accepts (broader than Intl.supportedValuesOf). */
+export function isValidTimeZone(tz: string): boolean {
   try {
-    return new Intl.DateTimeFormat("en", { timeZone: tz }).resolvedOptions().timeZone;
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
   } catch {
-    return undefined;
+    return false;
   }
 }
 
-/** Pick the select's initial value from the browser-detected zone and the list of offered zones. */
+/** Initial select value: the browser's zone when it is valid IANA, else America/New_York. */
 export function pickInitialTimezone(detected: string | undefined, supported: readonly string[]): string {
-  if (!detected) return FALLBACK;
-  if (supported.includes(detected)) return detected;
-  const alias = LEGACY_ALIASES[detected];
-  if (alias && supported.includes(alias)) return alias;
-  const canon = canonical(detected);
-  if (canon && supported.includes(canon)) return canon;
+  if (detected && (supported.includes(detected) || isValidTimeZone(detected))) return detected;
   return FALLBACK;
+}
+
+/** Select options: the supported list plus the picked value and UTC, so the picked value is always selectable. */
+export function timezoneOptions(supported: readonly string[], picked: string): string[] {
+  return [...new Set([...supported, picked, "UTC"])].sort();
 }

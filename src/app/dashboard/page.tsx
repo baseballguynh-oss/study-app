@@ -1,6 +1,7 @@
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { Button } from "@/components/ui/button";
-import { createSupabaseServerClient, getCurrentUserId } from "@/lib/supabase/server";
+import { createSupabaseServerClient, getUserAccess } from "@/lib/supabase/server";
 import { signOut } from "./actions";
 
 export default function DashboardPage() {
@@ -19,12 +20,12 @@ export default function DashboardPage() {
 }
 
 async function Welcome() {
-  const userId = await getCurrentUserId();
-  let name: string | null = null;
-  if (userId) {
-    const supabase = await createSupabaseServerClient();
-    const { data } = await supabase.from("profiles").select("display_name").eq("id", userId).maybeSingle();
-    name = data?.display_name ?? null;
-  }
-  return <h1 className="text-2xl font-semibold">Welcome, {name ?? "friend"}</h1>;
+  // Server-side gate in addition to the proxy.
+  const access = await getUserAccess();
+  if (access.kind === "signed_out") redirect("/login");
+  if (access.kind === "not_onboarded") redirect("/onboarding");
+
+  const supabase = await createSupabaseServerClient();
+  const { data } = await supabase.from("profiles").select("display_name").eq("id", access.userId).maybeSingle();
+  return <h1 className="text-2xl font-semibold">Welcome, {data?.display_name ?? "friend"}</h1>;
 }

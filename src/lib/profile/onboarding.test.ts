@@ -19,3 +19,20 @@ test("accepts UTC and keeps a trimmed name", () =>
     ok: true,
     value: { timezone: "UTC", displayName: "Sam" },
   }));
+
+test.each(["America/Indiana/Indianapolis", "Asia/Kolkata", "America/Kentucky/Louisville", "Europe/Kyiv"])(
+  "accepts valid IANA zone %s",
+  (timezone) => expect(validateOnboarding({ ageConfirmed: true, timezone }).ok).toBe(true),
+);
+test("rejects names over 60 characters", () =>
+  expect(validateOnboarding({ ageConfirmed: true, timezone: "UTC", displayName: "a".repeat(61) })).toEqual({
+    ok: false,
+    error: "INVALID_NAME",
+  }));
+test("accepts a 60 character name", () =>
+  expect(validateOnboarding({ ageConfirmed: true, timezone: "UTC", displayName: "a".repeat(60) }).ok).toBe(true));
+test("rejects control characters in names", () =>
+  expect(validateOnboarding({ ageConfirmed: true, timezone: "UTC", displayName: "Sam\r\nBcc: x" })).toEqual({
+    ok: false,
+    error: "INVALID_NAME",
+  }));

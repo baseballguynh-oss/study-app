@@ -75,3 +75,16 @@ test("authenticated users cannot insert or delete profiles", async () => {
     /permission denied/,
   );
 });
+
+test("a student cannot set a display_name over 60 characters or with control characters", async () => {
+  db = await freshDb();
+  const a = await insertUser(db);
+  await asUser(db, a);
+  await expect(
+    db.query("update profiles set display_name=$1 where id=$2", ["a".repeat(61), a]),
+  ).rejects.toThrow(/profiles_display_name_check/);
+  await db.query("rollback").catch(() => {});
+  await expect(
+    db.query("update profiles set display_name=$1 where id=$2", ["a\nb", a]),
+  ).rejects.toThrow(/profiles_display_name_check/);
+});

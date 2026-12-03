@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import { accessFrom, type UserAccess } from "@/lib/auth/access";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { publicEnv } from "@/lib/env";
@@ -26,3 +27,18 @@ export async function getCurrentUserId(): Promise<string | null> {
   const { data, error } = await supabase.auth.getUser();
   return error ? null : (data.user?.id ?? null);
 }
+
+/** Verified user plus onboarding state. Server routes that need the 13+ gate must use this. */
+export async function getUserAccess(): Promise<UserAccess> {
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user) return { kind: "signed_out" };
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("onboarded_at")
+    .eq("id", data.user.id)
+    .maybeSingle();
+  return accessFrom(data.user, profile);
+}
+
+export { accessDeniedResponse, type UserAccess } from "@/lib/auth/access";

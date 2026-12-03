@@ -10,6 +10,7 @@ export type OnboardingState = { error: string | null };
 const MESSAGES = {
   AGE_REQUIRED: "You must be 13 or older to use Study App.",
   INVALID_TIMEZONE: "Please choose a valid time zone.",
+  INVALID_NAME: "Display name must be 60 characters or fewer and contain no control characters.",
 } as const;
 
 export async function saveOnboarding(_prev: OnboardingState, formData: FormData): Promise<OnboardingState> {

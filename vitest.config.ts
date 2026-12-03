@@ -24,6 +24,7 @@ export default defineConfig({
         resolve: { alias },
         test: {
           name: "db",
+          globals: true,
           environment: "node",
           include: ["src/**/*.db.test.ts", "supabase/**/*.db.test.ts"],
           exclude: ["**/node_modules/**"],
