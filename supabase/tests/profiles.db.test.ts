@@ -1,6 +1,6 @@
 import type pg from "pg";
 import { afterEach, expect, test } from "vitest";
-import { asUser, freshDb, insertUser } from "../../test/db/helpers";
+import { asService, asUser, freshDb, insertUser } from "../../test/db/helpers";
 
 let db: pg.Client | undefined;
 afterEach(async () => {
@@ -23,6 +23,40 @@ test("a user can read and update only their own profile", async () => {
   expect((await db.query("select id from profiles")).rows).toEqual([{ id: a }]);
   const upd = await db.query("update profiles set display_name='x' where id=$1", [b]);
   expect(upd.rowCount).toBe(0);
+  const own = await db.query("update profiles set display_name='mine' where id=$1", [a]);
+  expect(own.rowCount).toBe(1);
+  expect((await db.query("select display_name from profiles")).rows).toEqual([{ display_name: "mine" }]);
+});
+
+test("a user can update display_name, timezone and email_opt_in on their own profile", async () => {
+  db = await freshDb();
+  const a = await insertUser(db);
+  await asUser(db, a);
+  const upd = await db.query(
+    "update profiles set display_name='n', timezone='America/Chicago', email_opt_in=false where id=$1",
+    [a],
+  );
+  expect(upd.rowCount).toBe(1);
+});
+
+test("a user cannot write onboarded_at, age_confirmed_at or created_at", async () => {
+  db = await freshDb();
+  const a = await insertUser(db);
+  await asUser(db, a);
+  for (const col of ["onboarded_at", "age_confirmed_at", "created_at"]) {
+    await expect(db.query(`update profiles set ${col} = now() where id=$1`, [a])).rejects.toThrow(
+      /permission denied/,
+    );
+    await db.query("rollback").catch(() => {});
+  }
+});
+
+test("service role can update onboarded_at", async () => {
+  db = await freshDb();
+  const a = await insertUser(db);
+  await asService(db);
+  const upd = await db.query("update profiles set onboarded_at = now() where id=$1", [a]);
+  expect(upd.rowCount).toBe(1);
 });
 
 test("anon cannot read profiles", async () => {

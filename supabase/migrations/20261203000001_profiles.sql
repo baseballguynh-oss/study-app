@@ -14,7 +14,10 @@ alter table public.profiles enable row level security;
 -- Rows are created only by the trigger below, never by API roles.
 revoke all on public.profiles from anon, authenticated;
 grant select on public.profiles to anon; -- no anon policy, so RLS returns no rows
-grant select, update on public.profiles to authenticated;
+grant select on public.profiles to authenticated;
+-- Students may edit only these columns; age_confirmed_at / onboarded_at are
+-- written by the service role so the age gate cannot be skipped via the API.
+grant update (display_name, timezone, email_opt_in) on public.profiles to authenticated;
 
 create policy profiles_select_own on public.profiles
   for select to authenticated using (id = auth.uid());
