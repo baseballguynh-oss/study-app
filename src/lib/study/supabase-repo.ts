@@ -47,7 +47,11 @@ function cardFromDb(r: CardRow): Card {
 const deckFromDb = (r: DeckRow): Deck => ({ id: r.id, title: r.title, testId: r.test_id });
 
 function check(error: { message: string; code?: string } | null, what: string): void {
-  if (error) throw new Error(`${what} failed${error.code ? ` (${error.code})` : ""}: ${error.message}`);
+  if (error) {
+    throw Object.assign(new Error(`${what} failed${error.code ? ` (${error.code})` : ""}: ${error.message}`), {
+      code: error.code,
+    });
+  }
 }
 
 /** Postgres insufficient_privilege: what a row-level-security check reports when it rejects a write. */

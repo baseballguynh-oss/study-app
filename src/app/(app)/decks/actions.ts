@@ -20,7 +20,7 @@ async function repo() {
 
 /**
  * Runs the repo-backed part of an action. An unexpected throw becomes a generic form error; the log carries the
- * action name and the error code or message only, never card text, titles or user ids. Next.js control flow
+ * action name and the Postgres error code only (never a message, card text, titles or user ids). Next.js control flow
  * (redirect, not-found) is rethrown. Keep redirect() itself outside the callback.
  */
 async function guarded<T>(name: string, run: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; state: FormState }> {
@@ -29,7 +29,7 @@ async function guarded<T>(name: string, run: () => Promise<T>): Promise<{ ok: tr
   } catch (err) {
     unstable_rethrow(err);
     const code = (err as { code?: unknown } | null)?.code;
-    console.error("[decks-action]", name, typeof code === "string" ? code : err instanceof Error ? err.message : "unknown error");
+    console.error("[decks-action]", name, typeof code === "string" ? code : "unknown");
     return { ok: false, state: fail("UNEXPECTED") };
   }
 }

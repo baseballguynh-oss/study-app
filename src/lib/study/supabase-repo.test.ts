@@ -36,3 +36,11 @@ test("regression: a non-uuid id reads as not found without querying", async () =
   expect(await repo.createDeck(U, { title: "t", testId: "nope" })).toBeNull();
   expect(await repo.recordReview(U, "nope", 0, schedule, log)).toBe("not_found");
 });
+
+test("an unexpected database error is thrown with its Postgres code attached", async () => {
+  const admin = { rpc: async () => ({ data: null, error: { message: "boom", code: "XX000" } }) } as unknown as SupabaseClient;
+  const err = await supabaseStudyRepo(trap, admin)
+    .recordReview(U, U, 0, schedule, log)
+    .catch((e: unknown) => e);
+  expect((err as { code?: string }).code).toBe("XX000");
+});

@@ -53,14 +53,18 @@ beforeEach(() => {
   errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
-test.each(actions)("%s returns a generic error and logs only the message when the service throws", async (_n, action, svc) => {
-  service[svc].mockRejectedValue(new Error("createDeck failed (XX000): boom"));
+test.each(actions)("%s returns a generic error and logs only the code when the service throws", async (_n, action, svc) => {
+  service[svc].mockRejectedValue(Object.assign(new Error("secret card text"), { code: "XX000" }));
   const state = await action({ error: null }, form({ title: "Secret title", front: "Secret front" }));
   expect(state).toEqual({ error: GENERIC });
-  expect(errorLog).toHaveBeenCalledTimes(1);
-  const logged = JSON.stringify(errorLog.mock.calls);
-  expect(logged).toContain("XX000");
-  for (const secret of ["Secret title", "Secret front", "user-secret-id"]) expect(logged).not.toContain(secret);
+  expect(errorLog.mock.calls).toEqual([["[decks-action]", _n.replace("Action", ""), "XX000"]]);
+});
+
+test("an error without a string code logs unknown and never its message", async () => {
+  service.addCard.mockRejectedValue(new Error("secret card text"));
+  await addCardAction({ error: null }, form());
+  expect(errorLog.mock.calls).toEqual([["[decks-action]", "addCard", "unknown"]]);
+  expect(JSON.stringify(errorLog.mock.calls)).not.toContain("secret card text");
 });
 
 test("a redirect after a successful create propagates and is not logged", async () => {
