@@ -1,4 +1,6 @@
+import { unstable_rethrow } from "next/navigation";
 import { accessDeniedResponse, type UserAccess } from "@/lib/auth/access";
+import { logRouteError } from "@/lib/log-error";
 import { gateAi } from "./gate";
 import type { AiFeature } from "./features";
 import type { GateResult, PaywallRepo } from "./types";
@@ -34,7 +36,9 @@ export function withAiGate(
       userId = access.userId;
       const threadId = opts.getThreadId ? await opts.getThreadId(req) : undefined;
       gate = await gateAi(deps.repo, { userId, feature, threadId, now: deps.now?.() });
-    } catch {
+    } catch (err) {
+      unstable_rethrow(err); // Next.js control flow (redirect, prerender bail-out) is not a failure.
+      logRouteError({ feature }, err);
       return Response.json({ code: "GATE_UNAVAILABLE" }, { status: 503 });
     }
     if (!gate.ok) return Response.json(gate.body, { status: gate.status });

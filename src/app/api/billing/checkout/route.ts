@@ -7,7 +7,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export function POST(): Promise<Response> {
-  return withBillingAccess(async (userId) => {
+  return withBillingAccess("billing/checkout", async (userId) => {
     const supabase = await createSupabaseServerClient();
     const { data, error } = await supabase.auth.getUser();
     if (error) throw new Error("auth.getUser failed");

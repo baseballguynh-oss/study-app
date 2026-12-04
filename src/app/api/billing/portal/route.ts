@@ -6,7 +6,7 @@ import { env } from "@/lib/env";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 export function POST(): Promise<Response> {
-  return withBillingAccess(async (userId) => {
+  return withBillingAccess("billing/portal", async (userId) => {
     const r = await openPortal(
       { repo: supabaseBillingRepo(createSupabaseAdminClient()), gateway: getBillingGateway(), appUrl: env.APP_URL },
       userId,

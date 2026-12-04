@@ -113,3 +113,35 @@ test("getAccess throws (auth outage): 503 GATE_UNAVAILABLE, handler and repo not
   expect(handler).not.toHaveBeenCalled();
   expect(repo.calls.isPremium + repo.calls.consumeHelpUse + repo.calls.aiMessagesToday).toBe(0);
 });
+
+test("gate failure is logged with the feature and error name only", async () => {
+  const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const repo = fakeRepo({});
+    repo.isPremium = async () => {
+      throw new SyntaxError("row for mom@example.com token abc");
+    };
+    const res = await withAiGate("help", okHandler(), { getThreadId: async () => "t", deps: { getAccess: ok, repo } })(
+      req(),
+    );
+    expect(res.status).toBe(503);
+    expect(spy.mock.calls).toEqual([["[route-error]", { feature: "help", name: "SyntaxError" }]]);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test("Next.js control-flow errors from the access check are rethrown, not logged", async () => {
+  const { redirect } = await import("next/navigation");
+  const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await expect(
+      withAiGate("help", okHandler(), { deps: { getAccess: async () => redirect("/login"), repo: fakeRepo({}) } })(
+        req(),
+      ),
+    ).rejects.toMatchObject({ digest: expect.stringContaining("NEXT_REDIRECT") });
+    expect(spy).not.toHaveBeenCalled();
+  } finally {
+    spy.mockRestore();
+  }
+});

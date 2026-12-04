@@ -4,7 +4,7 @@ import { supabaseBillingRepo } from "@/lib/billing/supabase-repo";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 export function GET(): Promise<Response> {
-  return withBillingAccess(async (userId) => {
+  return withBillingAccess("billing/status", async (userId) => {
     const row = await supabaseBillingRepo(createSupabaseAdminClient()).getSubscription(userId);
     return Response.json(billingStatusFrom(row));
   });
