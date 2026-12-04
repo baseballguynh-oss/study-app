@@ -6,6 +6,7 @@ import {
   openParentManage,
   redeemParentPayLink,
   requestParentPayLink,
+  studentNameForEmail,
 } from "./parent-links";
 import { makeFakeBilling, type FakeBilling } from "./test-fakes";
 
@@ -47,7 +48,8 @@ test("sends an email with a /pay/ link and stores only the token hash", async ()
   expect(r).toEqual({ kind: "sent" });
   const msg = mail.sent[0];
   expect(msg.to).toBe("mom@x.com");
-  expect(msg.subject).toBe("Sam is asking you to pay for Study App Premium");
+  expect(msg.subject).toBe("A student asked you to pay for Study App Premium");
+  expect(msg.text).toContain("Sam asked you to pay for Study App Premium.");
   expect(msg.text).toContain("$9.99");
   expect(msg.text).toContain(`${APP}/pay/`);
   const token = msg.text.match(/\/pay\/([A-Za-z0-9_-]{43})/)![1];
@@ -55,6 +57,37 @@ test("sends an email with a /pay/ link and stores only the token hash", async ()
   expect(JSON.stringify(f.state.parentLinks)).not.toContain(token);
   expect(f.state.parentLinks[0].kind).toBe("pay");
   expect(f.state.parentLinks[0].expiresAt.toISOString()).toBe("2026-12-10T12:00:00.000Z");
+});
+
+test.each(["Sam", "  Sam  ", "Zoë", "José María", "O'Brien", "Mary-Jane", "李小龙", "Nguyễn Văn An", "A".repeat(40)])(
+  "studentNameForEmail accepts plain names: %s",
+  (name) => {
+    expect(studentNameForEmail(name)).toBe(name.trim());
+  },
+);
+
+test.each([
+  ["a URL", "evil.com/login"],
+  ["a URL with scheme", "https://evil.example"],
+  ["a dot", "Sam.Jones"],
+  ["an @", "pay@evil"],
+  ["a slash", "Sam/Jo"],
+  ["digits", "Sam 2"],
+  ["too long", "A".repeat(41)],
+  ["empty", ""],
+  ["whitespace only", "   "],
+  ["a control character", "Sam\nPay now"],
+  ["not a string", null],
+])("studentNameForEmail rejects %s and falls back to 'Your student'", (_label, name) => {
+  expect(studentNameForEmail(name)).toBe("Your student");
+});
+
+test("an unsafe display name never reaches the email; the fallback is used", async () => {
+  await requestParentPayLink({ ...d, studentName: "Visit evil.com to pay" }, { userId: "u1", parentEmail: "mom@x.com" });
+  const msg = mail.sent[0];
+  expect(msg.subject).toBe("A student asked you to pay for Study App Premium");
+  expect(msg.text).not.toContain("evil.com");
+  expect(msg.text).toContain("Your student asked you to pay for Study App Premium.");
 });
 
 test("invalid email rejected, nothing sent", async () => {

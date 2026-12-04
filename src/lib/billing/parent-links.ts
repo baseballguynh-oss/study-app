@@ -15,6 +15,19 @@ const emailSchema = z.string().trim().max(254).email();
 
 type Log = (msg: string, data?: object) => void;
 
+export const PARENT_EMAIL_SUBJECT = "A student asked you to pay for Study App Premium";
+const FALLBACK_STUDENT_NAME = "Your student";
+// Letters, combining marks, apostrophe, space and hyphen only: no dots, @, slashes or digits, so a display name
+// cannot carry a URL, an email address or a phone number into an email sent to an arbitrary inbox.
+const EMAIL_SAFE_NAME = /^[\p{L}\p{M}' -]{1,40}$/u;
+
+/** The student's name as it may appear in a parent email body, or "Your student" if it is not a plain name. */
+export function studentNameForEmail(v: unknown): string {
+  if (typeof v !== "string") return FALLBACK_STUDENT_NAME;
+  const name = v.trim();
+  return EMAIL_SAFE_NAME.test(name) ? name : FALLBACK_STUDENT_NAME;
+}
+
 export function newToken(): string {
   return randomBytes(32).toString("base64url");
 }
@@ -28,7 +41,7 @@ export type RequestDeps = {
   email: EmailSender;
   appUrl: string;
   now: () => Date;
-  /** Must come from the validated profile, never the request. */
+  /** Must come from the profile, never the request. Passed through studentNameForEmail before use. */
   studentName: string;
 };
 
@@ -61,11 +74,12 @@ export async function requestParentPayLink(
     limit: PARENT_LINKS_PER_DAY,
   });
   if (id === null) return { kind: "rate_limited" };
+  const studentName = studentNameForEmail(deps.studentName);
   await deps.email.send({
     to: parentEmail,
-    subject: `${deps.studentName} is asking you to pay for Study App Premium`,
+    subject: PARENT_EMAIL_SUBJECT,
     text: [
-      `${deps.studentName} asked you to pay for Study App Premium.`,
+      `${studentName} asked you to pay for Study App Premium.`,
       "",
       "Premium is $9.99 per month and you can cancel anytime. You don't need to create an account.",
       "",

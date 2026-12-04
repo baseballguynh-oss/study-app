@@ -7,17 +7,9 @@ import { env } from "@/lib/env";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 const bodySchema = z.object({ parentEmail: z.string().trim().max(254).email() });
-const FALLBACK_NAME = "Your student";
-
-function safeName(v: unknown): string {
-  // display_name is validated at write time (<= 60 chars, no control characters); re-check on the way out.
-  if (typeof v !== "string") return FALLBACK_NAME;
-  const name = v.trim();
-  return name && name.length <= 60 && !/[\u0000-\u001f\u007f]/.test(name) ? name : FALLBACK_NAME;
-}
 
 export function POST(req: Request): Promise<Response> {
-  return withBillingAccess(async (userId) => {
+  return withBillingAccess("billing/parent-link", async (userId) => {
     let json: unknown;
     try {
       json = await req.json();
@@ -37,7 +29,8 @@ export function POST(req: Request): Promise<Response> {
         email: getEmailSender(),
         appUrl: env.APP_URL,
         now: () => new Date(),
-        studentName: safeName(profile?.display_name),
+        // requestParentPayLink filters the name through studentNameForEmail.
+        studentName: typeof profile?.display_name === "string" ? profile.display_name : "",
       },
       { userId, parentEmail: body.data.parentEmail },
     );
