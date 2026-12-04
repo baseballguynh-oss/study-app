@@ -176,3 +176,11 @@ test("a repeating digit keydown does not grade", async () => {
   fireEvent.keyDown(window, { key: "3", repeat: true });
   expect(grade).not.toHaveBeenCalled();
 });
+
+test("before reveal, space on the Show answer button is left to the browser", () => {
+  setup();
+  const btn = screen.getByRole("button", { name: "Show answer" });
+  btn.focus();
+  expect(fireEvent.keyDown(btn, { key: " " })).toBe(true);
+  expect(screen.queryByText("back 1")).not.toBeInTheDocument();
+});
