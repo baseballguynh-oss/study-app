@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,9 @@ export default function DashboardPage() {
       <Suspense fallback={<p>Loading...</p>}>
         <Welcome />
       </Suspense>
+      <Button asChild variant="link">
+        <Link href="/settings/billing">Billing</Link>
+      </Button>
       <form action={signOut}>
         <Button type="submit" variant="outline">
           Sign out
