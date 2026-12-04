@@ -21,3 +21,11 @@ test("RESEND_API_KEY is optional (console email in dev)", () => {
 test("blank RESEND_API_KEY (from .env.example) is treated as unset", () => {
   expect(parseServerEnv({ ...valid, RESEND_API_KEY: "" }).RESEND_API_KEY).toBeUndefined();
 });
+test("APP_URL trailing slashes are stripped (no //billing/success)", () => {
+  expect(parseServerEnv({ ...valid, APP_URL: "https://study.example.com/" }).APP_URL).toBe("https://study.example.com");
+  expect(parseServerEnv({ ...valid, APP_URL: "https://study.example.com//" }).APP_URL).toBe("https://study.example.com");
+  expect(parseServerEnv(valid).APP_URL).toBe("http://localhost:3000");
+});
+test("APP_URL must still be a URL", () => {
+  expect(() => parseServerEnv({ ...valid, APP_URL: "not a url" })).toThrow(/APP_URL/);
+});

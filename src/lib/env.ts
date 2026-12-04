@@ -9,7 +9,11 @@ const serverSchema = z.object({
     .startsWith("sk_test_", "STRIPE_SECRET_KEY must be a test mode key (sk_test_...)"),
   STRIPE_WEBHOOK_SECRET: z.string().startsWith("whsec_"),
   STRIPE_PRICE_ID: z.string().startsWith("price_"),
-  APP_URL: z.string().url(),
+  // No trailing slash, so `${APP_URL}/path` never produces "//path".
+  APP_URL: z
+    .string()
+    .url()
+    .transform((u) => u.replace(/\/+$/, "")),
   EMAIL_FROM: z.string().min(1),
   RESEND_API_KEY: z.preprocess((v) => (v === "" ? undefined : v), z.string().min(1).optional()),
 });
