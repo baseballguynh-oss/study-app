@@ -34,7 +34,7 @@ const MAX_DAYS_AHEAD = 365;
 const DEFAULT_DUE_TIME = "23:59";
 
 // Control characters (C0, DEL, C1) and bidi override/isolate characters. Zero-width joiners stay allowed (emoji).
-const TEXT_BAD = /[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/;
+const TEXT_BAD = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 // The database counts code points, not UTF-16 units.

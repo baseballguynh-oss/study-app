@@ -34,7 +34,7 @@ test("titles are trimmed, required, and capped at 120 characters for tests", () 
   expect(t({ title: "   " })).toEqual({ ok: false, error: "TITLE_REQUIRED" });
   expect(t({ title: "x".repeat(120) }).ok).toBe(true);
   expect(t({ title: "x".repeat(121) })).toEqual({ ok: false, error: "TITLE_TOO_LONG" });
-  expect(t({ title: "😀".repeat(120) }).ok).toBe(true); // code points, like the database
+  expect(t({ title: "\u{1F600}".repeat(120) }).ok).toBe(true); // code points, like the database
 });
 
 test("assignment titles are capped at 200 characters", () => {
@@ -43,7 +43,7 @@ test("assignment titles are capped at 200 characters", () => {
   expect(a({ title: "" })).toEqual({ ok: false, error: "TITLE_REQUIRED" });
 });
 
-const BAD = ["a\u0000b", "a\nb", "a\tb", "a\u007fb", "a\u0085b", "a‮b", "a⁦b", "a⁩b", "a\u000bb"];
+const BAD = ["a\u0000b", "a\nb", "a\tb", "a\u007fb", "a\u0085b", "a\u202eb", "a\u2066b", "a\u2069b", "a\u000bb"];
 test.each(BAD)("titles and course labels reject hidden characters: %j", (s) => {
   expect(t({ title: s })).toEqual({ ok: false, error: "INVALID_TEXT" });
   expect(t({ courseLabel: s })).toEqual({ ok: false, error: "INVALID_TEXT" });
@@ -52,7 +52,7 @@ test.each(BAD)("titles and course labels reject hidden characters: %j", (s) => {
 });
 
 test("zero-width joiners stay allowed", () => {
-  expect(t({ title: "a‍b" }).ok).toBe(true);
+  expect(t({ title: "a\u200db" }).ok).toBe(true);
 });
 
 test("a blank course label is null; a long one is rejected at 81", () => {

@@ -21,5 +21,17 @@ export async function loadTestOptions(userId: string, linkedTestId: string | nul
     const linked = await repo.getTest(userId, linkedTestId);
     if (linked) tests.unshift(linked);
   }
-  return tests.map((t) => ({ id: t.id, title: `${t.title} (${t.testDate})` }));
+  return tests.map((t) => ({ id: t.id, title: `${t.title} (${friendlyDate(t.testDate, today)})` }));
+}
+
+/** "Dec 10", or "Dec 10, 2027" when the year is not the student's current one. Read from the string, in UTC, so no zone shifts it. */
+function friendlyDate(date: string, today: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  const sameYear = date.slice(0, 4) === today.slice(0, 4);
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(y, m - 1, d)));
 }

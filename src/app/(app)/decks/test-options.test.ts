@@ -36,7 +36,18 @@ test("lists upcoming confirmed tests only, counting today in the student's zone"
       row("5", { userId: "someone-else" }),
     ],
   }).repo;
-  expect(await loadTestOptions(U)).toEqual([{ id: row("1").id, title: "Test 1 (2026-12-03)" }]);
+  expect(await loadTestOptions(U)).toEqual([{ id: row("1").id, title: "Test 1 (Dec 3)" }]);
+});
+
+test("labels use US dates, with the year only when it is not the student's current year", async () => {
+  repo = fakePlannerRepo({
+    tests: [row("1", { testDate: "2026-12-10" }), row("2", { testDate: "2027-01-05" }), row("3", { testDate: "2026-12-31" })],
+  }).repo;
+  expect((await loadTestOptions(U)).map((o) => o.title)).toEqual([
+    "Test 1 (Dec 10)",
+    "Test 3 (Dec 31)",
+    "Test 2 (Jan 5, 2027)",
+  ]);
 });
 
 test("a deck's current test stays in the list even when it is past or dismissed", async () => {

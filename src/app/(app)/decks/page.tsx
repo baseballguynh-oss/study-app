@@ -36,7 +36,7 @@ async function DeckList() {
                   {d.title}
                 </Link>
                 <p className="text-sm text-muted-foreground">
-                  {d.cardCount} cards · {d.dueCount} due
+                  {d.cardCount} cards &middot; {d.dueCount} due
                 </p>
               </div>
               {d.dueCount === 0 ? (
