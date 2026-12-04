@@ -20,8 +20,8 @@ create table public.cards (
   id uuid primary key default gen_random_uuid(),
   deck_id uuid not null references public.decks (id) on delete cascade,
   user_id uuid not null references auth.users (id) on delete cascade,
-  front text not null check (char_length(front) between 1 and 2000 and btrim(front) <> '' and front !~ '[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]'),
-  back text not null check (char_length(back) between 1 and 2000 and btrim(back) <> '' and back !~ '[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]'),
+  front text not null check (char_length(front) between 1 and 2000 and btrim(front) <> '' and front !~ '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]'),
+  back text not null check (char_length(back) between 1 and 2000 and btrim(back) <> '' and back !~ '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]'),
   due timestamptz not null default now(),
   stability float8 not null default 0,
   difficulty float8 not null default 0,
@@ -65,6 +65,9 @@ alter table public.review_logs enable row level security;
 
 revoke all on public.decks, public.cards, public.review_logs from anon, authenticated;
 grant all on public.decks, public.cards, public.review_logs to service_role;
+-- The identity sequence is writable by default (setval could exhaust it); only the service role may use it.
+revoke all on sequence public.review_logs_id_seq from anon, authenticated;
+grant all on sequence public.review_logs_id_seq to service_role;
 
 grant select, delete on public.decks to authenticated;
 grant insert (user_id, title, test_id) on public.decks to authenticated;
@@ -129,7 +132,7 @@ as $$
 declare
   v_id uuid;
 begin
-  if (p_next->>'reps')::int <> p_expected_reps + 1 then
+  if (p_next->>'reps')::int is distinct from p_expected_reps + 1 then
     raise exception 'invalid reps: expected %, got %', p_expected_reps + 1, p_next->>'reps';
   end if;
 

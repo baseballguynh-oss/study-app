@@ -181,11 +181,59 @@ test("deleting a deck removes its cards and logs", async () => {
   expect((await db.query("select count(*)::int c from review_logs")).rows[0].c).toBe(0);
 });
 
-test("card text allows newlines but not other control characters", async () => {
+test("card text allows newlines, CR and tabs but not other control characters", async () => {
   const deck = await makeDeck(a);
   const ins = (front: string) =>
     db.query("insert into cards(deck_id,user_id,front,back) values ($1,$2,$3,'A')", [deck, a, front]);
-  await ins("line1\nline2\ttabbed");
-  await expect(ins("bad\u0001char")).rejects.toThrow(/check/);
+  await ins("line1\r\nline2\ttabbed");
+  for (const bad of ["bad\u0001char", "bell\u0007", "vt\u000b", "del\u007f", "nel\u0085", "c1\u009f"]) {
+    await expect(ins(bad)).rejects.toThrow(/check/);
+  }
   await expect(ins("   ")).rejects.toThrow(/check/);
+});
+
+test("students and anon cannot touch the review_logs sequence", async () => {
+  for (const role of [a, null]) {
+    await asUser(db, role);
+    await expect(db.query("select nextval('public.review_logs_id_seq')")).rejects.toThrow(/permission denied/);
+    await expect(db.query("select setval('public.review_logs_id_seq', 9223372036854775807)")).rejects.toThrow(
+      /permission denied/,
+    );
+  }
+});
+
+test("record_review rejects p_next without a reps key", async () => {
+  const card = await makeCard(a, await makeDeck(a));
+  await asService(db);
+  const { reps: _reps, ...noReps } = NEXT;
+  await expect(record(db, a, card, 0, noReps)).rejects.toThrow(/invalid reps/);
+});
+
+test("concurrent grade waits on the row lock, then is stale", async () => {
+  const card = await makeCard(a, await makeDeck(a));
+  const [c1, c2] = await Promise.all([connectSameDb(db), connectSameDb(db)]);
+  try {
+    await Promise.all([c1, c2].map((c) => c.query("set role service_role")));
+    const pid2 = (await c2.query("select pg_backend_pid() p")).rows[0].p;
+    await c1.query("begin");
+    expect((await record(c1, a, card)).rows[0].r).toBe("recorded");
+    const second = record(c2, a, card);
+    await resetRole(db); // superuser, so pg_stat_activity shows other backends' wait events
+    let waiting = false;
+    for (let i = 0; i < 60 && !waiting; i++) {
+      const { rows } = await db.query(
+        "select 1 from pg_stat_activity where pid=$1 and wait_event_type='Lock'",
+        [pid2],
+      );
+      waiting = rows.length > 0;
+      if (!waiting) await new Promise((r) => setTimeout(r, 50));
+    }
+    expect(waiting).toBe(true);
+    await c1.query("commit");
+    expect((await second).rows[0].r).toBe("stale");
+  } finally {
+    await Promise.all([c1, c2].map((c) => c.end()));
+  }
+  await resetRole(db);
+  expect((await db.query("select count(*)::int c from review_logs")).rows[0].c).toBe(1);
 });
