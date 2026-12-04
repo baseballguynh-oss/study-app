@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { requireStudent } from "@/lib/auth/page-access";
@@ -37,6 +38,11 @@ async function DeckDetail({ params }: { params: Promise<{ deckId: string }> }) {
       <p className="text-sm text-muted-foreground">
         {deck.cardCount} cards · {deck.dueCount} due
       </p>
+      {deck.dueCount > 0 && (
+        <Link href={`/decks/${deck.id}/review`} className="font-medium underline">
+          Review {deck.dueCount} due
+        </Link>
+      )}
       {/* wired in Task 8: pass the student's upcoming tests */}
       <DeckSettingsForm action={updateDeckAction} deck={deck} tests={[]} />
       <section aria-labelledby="cards" className="flex flex-col gap-3">
