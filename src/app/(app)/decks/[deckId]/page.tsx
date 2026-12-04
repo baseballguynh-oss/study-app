@@ -11,6 +11,7 @@ import {
   updateDeckAction,
 } from "../actions";
 import { AddCardForm, CardRow, DeckSettingsForm, DeleteDeckForm } from "../deck-forms";
+import { loadTestOptions } from "../test-options";
 
 export default function DeckPage({ params }: { params: Promise<{ deckId: string }> }) {
   return (
@@ -28,7 +29,7 @@ async function DeckDetail({ params }: { params: Promise<{ deckId: string }> }) {
   const repo = await getStudyRepo();
   const deck = await repo.getDeck(userId, deckId, new Date());
   if (!deck) notFound();
-  const cards = await repo.listCards(userId, deckId);
+  const [cards, tests] = await Promise.all([repo.listCards(userId, deckId), loadTestOptions(userId, deck.testId)]);
 
   return (
     <>
@@ -41,8 +42,7 @@ async function DeckDetail({ params }: { params: Promise<{ deckId: string }> }) {
           Review {deck.dueCount} due
         </Link>
       )}
-      {/* wired in Task 8: pass the student's upcoming tests */}
-      <DeckSettingsForm action={updateDeckAction} deck={deck} tests={[]} />
+      <DeckSettingsForm action={updateDeckAction} deck={deck} tests={tests} />
       <section aria-labelledby="cards" className="flex flex-col gap-3">
         <h2 id="cards" className="text-lg font-semibold">
           Cards

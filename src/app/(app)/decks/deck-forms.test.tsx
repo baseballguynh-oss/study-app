@@ -132,3 +132,36 @@ test("each card row's Edit and Delete controls name the card", () => {
   expect(screen.getByLabelText(`Edit card: ${"x".repeat(40)}`)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: `Delete card: ${"x".repeat(40)}` })).toBeInTheDocument();
 });
+
+test("forms that submit through a transition declare method=post, so a pre-hydration submit never puts text in the URL", () => {
+  const { container } = render(
+    <>
+      <NewDeckForm action={failing} tests={[]} />
+      <DeckSettingsForm action={failing} deck={{ id: "d1", title: "Bio", testId: null }} tests={[]} />
+      <AddCardForm action={failing} deckId="d1" />
+      <CardRow card={CARD} updateAction={failing} deleteAction={succeeding} />
+    </>,
+  );
+  // The card's Delete form uses a plain form action (no transition), so only the four forms with fields count.
+  const forms = [...container.querySelectorAll("form")].filter((f) => f.querySelector("input:not([type=hidden]), textarea"));
+  expect(forms).toHaveLength(4);
+  for (const f of forms) expect(f).toHaveAttribute("method", "post");
+});
+
+test("after a save, the card edit form shows the stored (trimmed) text", () => {
+  const { rerender } = render(
+    <CardRow card={{ ...CARD, front: "  spaced  ", back: "b" }} updateAction={succeeding} deleteAction={succeeding} />,
+  );
+  expect(screen.getByLabelText("Front")).toHaveValue("  spaced  ");
+  rerender(<CardRow card={{ ...CARD, front: "spaced", back: "b" }} updateAction={succeeding} deleteAction={succeeding} />);
+  expect(screen.getByLabelText("Front")).toHaveValue("spaced");
+});
+
+test("after a save, the deck settings form shows the stored (trimmed) name", () => {
+  const { rerender } = render(
+    <DeckSettingsForm action={succeeding} deck={{ id: "d1", title: "  Bio  ", testId: null }} tests={[]} />,
+  );
+  expect(screen.getByLabelText("Deck name")).toHaveValue("  Bio  ");
+  rerender(<DeckSettingsForm action={succeeding} deck={{ id: "d1", title: "Bio", testId: null }} tests={[]} />);
+  expect(screen.getByLabelText("Deck name")).toHaveValue("Bio");
+});

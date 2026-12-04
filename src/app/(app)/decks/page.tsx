@@ -5,6 +5,7 @@ import { requireStudent } from "@/lib/auth/page-access";
 import { getStudyRepo } from "@/lib/study/server";
 import { createDeckAction } from "./actions";
 import { NewDeckForm } from "./deck-forms";
+import { loadTestOptions } from "./test-options";
 
 export default function DecksPage() {
   return (
@@ -20,7 +21,7 @@ export default function DecksPage() {
 async function DeckList() {
   const userId = await requireStudent();
   const repo = await getStudyRepo();
-  const decks = await repo.listDecks(userId, new Date());
+  const [decks, tests] = await Promise.all([repo.listDecks(userId, new Date()), loadTestOptions(userId)]);
 
   return (
     <>
@@ -53,8 +54,7 @@ async function DeckList() {
         <h2 id="new-deck" className="text-lg font-semibold">
           New deck
         </h2>
-        {/* wired in Task 8: pass the student's upcoming tests */}
-        <NewDeckForm action={createDeckAction} tests={[]} />
+        <NewDeckForm action={createDeckAction} tests={tests} />
       </section>
     </>
   );

@@ -58,7 +58,7 @@ function TestSelect({ tests, value }: { tests: TestOption[]; value: string | nul
 export function NewDeckForm({ action, tests }: { action: FormAction; tests: TestOption[] }) {
   const { state, onSubmit, isPending: pending } = useKeepOnError(action);
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-3">
+    <form method="post" onSubmit={onSubmit} className="flex flex-col gap-3">
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="new-title">Deck name</Label>
         <Input id="new-title" name="title" maxLength={100} />
@@ -75,7 +75,13 @@ export function NewDeckForm({ action, tests }: { action: FormAction; tests: Test
 export function DeckSettingsForm({ action, deck, tests }: { action: FormAction; deck: Deck; tests: TestOption[] }) {
   const { state, onSubmit, isPending: pending } = useKeepOnError(action);
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-3">
+    // Keyed on the saved values: after a save the uncontrolled fields remount with the stored, trimmed text.
+    <form
+      key={`${deck.title}\u0000${deck.testId ?? ""}`}
+      method="post"
+      onSubmit={onSubmit}
+      className="flex flex-col gap-3"
+    >
       <input type="hidden" name="deckId" value={deck.id} />
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="title">Deck name</Label>
@@ -123,7 +129,7 @@ export function AddCardForm({ action, deckId }: { action: FormAction; deckId: st
   });
 
   return (
-    <form ref={formRef} onSubmit={onSubmit} className="flex flex-col gap-3">
+    <form ref={formRef} method="post" onSubmit={onSubmit} className="flex flex-col gap-3">
       <input type="hidden" name="deckId" value={deckId} />
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="front">Front</Label>
@@ -161,7 +167,12 @@ export function CardRow({
         <summary className="cursor-pointer text-sm" aria-label={`Edit card: ${label}`}>
           Edit
         </summary>
-        <form onSubmit={onUpdate} className="mt-2 flex flex-col gap-2">
+        <form
+          key={`${card.front}\u0000${card.back}`}
+          method="post"
+          onSubmit={onUpdate}
+          className="mt-2 flex flex-col gap-2"
+        >
           <input type="hidden" name="cardId" value={card.id} />
           <Label htmlFor={`front-${card.id}`}>Front</Label>
           <textarea
