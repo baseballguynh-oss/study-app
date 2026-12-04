@@ -1,0 +1,15 @@
+import { describe, expect, test } from "vitest";
+import { isUuid } from "./ids";
+
+describe("isUuid", () => {
+  test("accepts uuid-shaped strings of any case", () => {
+    expect(isUuid("123e4567-e89b-12d3-a456-426614174000")).toBe(true);
+    expect(isUuid("123E4567-E89B-12D3-A456-426614174000")).toBe(true);
+    expect(isUuid("00000000-0000-4000-8000-000000000001")).toBe(true);
+  });
+  test("rejects everything else", () => {
+    for (const bad of ["", "nope", "x", "123e4567e89b12d3a456426614174000", "123e4567-e89b-12d3-a456-42661417400", "123e4567-e89b-12d3-a456-4266141740000", "123e4567-e89b-12d3-a456-42661417400g", " 123e4567-e89b-12d3-a456-426614174000", "123e4567-e89b-12d3-a456-426614174000\n"]) {
+      expect(isUuid(bad)).toBe(false);
+    }
+  });
+});

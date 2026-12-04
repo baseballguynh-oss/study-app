@@ -1,3 +1,4 @@
+import { isUuid } from "./ids";
 import type { Card, CardSchedule, Deck, DeckSummary, ReviewLogEntry, ReviewOutcome, StudyRepo } from "./types";
 
 type FakeTest = { id: string; userId: string };
@@ -7,7 +8,8 @@ type FakeLog = ReviewLogEntry & { cardId: string; userId: string };
 
 export type FakeStudyState = { tests: FakeTest[]; decks: FakeDeck[]; cards: FakeCard[]; logs: FakeLog[] };
 
-export type FakeStudySeed = Partial<FakeStudyState>;
+/** `now` stamps new cards' due time (default: the real clock). */
+export type FakeStudySeed = Partial<FakeStudyState> & { now?: () => Date };
 
 function strip<T extends { userId: string }>(row: T): Omit<T, "userId"> {
   const { userId, ...rest } = row;
@@ -24,10 +26,12 @@ export function fakeStudyRepo(seed: FakeStudySeed = {}): { repo: StudyRepo; stat
     logs: [...(seed.logs ?? [])],
   };
   let seq = 0;
-  const nextId = (p: string) => `${p}${++seq}`;
-  const ownsTest = (userId: string, testId: string) => state.tests.some((t) => t.id === testId && t.userId === userId);
-  const deckOf = (userId: string, id: string) => state.decks.find((d) => d.id === id && d.userId === userId);
-  const cardOf = (userId: string, id: string) => state.cards.find((c) => c.id === id && c.userId === userId);
+  const nextId = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`;
+  const now = seed.now ?? (() => new Date());
+  const ownsTest = (userId: string, testId: string) =>
+    isUuid(testId) && state.tests.some((t) => t.id === testId && t.userId === userId);
+  const deckOf = (userId: string, id: string) => isUuid(id) ? state.decks.find((d) => d.id === id && d.userId === userId) : undefined;
+  const cardOf = (userId: string, id: string) => isUuid(id) ? state.cards.find((c) => c.id === id && c.userId === userId) : undefined;
   const pubDeck = (d: FakeDeck): Deck => strip(d);
   const pubCard = (c: FakeCard): Card => ({ ...strip(c) });
 
@@ -52,7 +56,7 @@ export function fakeStudyRepo(seed: FakeStudySeed = {}): { repo: StudyRepo; stat
     },
     async createDeck(userId, input) {
       if (input.testId && !ownsTest(userId, input.testId)) return null;
-      const d: FakeDeck = { id: nextId("d"), userId, title: input.title, testId: input.testId };
+      const d: FakeDeck = { id: nextId(), userId, title: input.title, testId: input.testId };
       state.decks.push(d);
       return pubDeck(d);
     },
@@ -72,17 +76,18 @@ export function fakeStudyRepo(seed: FakeStudySeed = {}): { repo: StudyRepo; stat
       return true;
     },
     async listCards(userId, deckId) {
+      if (!isUuid(deckId)) return [];
       return state.cards.filter((c) => c.userId === userId && c.deckId === deckId).map(pubCard);
     },
     async addCard(userId, deckId, input) {
       if (!deckOf(userId, deckId)) return null;
       const c: FakeCard = {
-        id: nextId("c"),
+        id: nextId(),
         userId,
         deckId,
         front: input.front,
         back: input.back,
-        due: new Date().toISOString(),
+        due: now().toISOString(),
         stability: 0,
         difficulty: 0,
         scheduledDays: 0,
@@ -112,10 +117,11 @@ export function fakeStudyRepo(seed: FakeStudySeed = {}): { repo: StudyRepo; stat
       const c = cardOf(userId, cardId);
       return c ? pubCard(c) : null;
     },
-    async dueCards(userId, deckId, now, limit) {
+    async dueCards(userId, deckId, at, limit) {
+      if (!isUuid(deckId)) return [];
       return state.cards
-        .filter((c) => c.userId === userId && c.deckId === deckId && new Date(c.due) <= now)
-        .sort((a, b) => a.due.localeCompare(b.due))
+        .filter((c) => c.userId === userId && c.deckId === deckId && new Date(c.due) <= at)
+        .sort((a, b) => a.due.localeCompare(b.due) || a.id.localeCompare(b.id))
         .slice(0, limit)
         .map(pubCard);
     },

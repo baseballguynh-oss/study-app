@@ -12,7 +12,7 @@ describe("validateDeck", () => {
     expect(validateDeck({ title: "a".repeat(101), testId: "" })).toEqual({ ok: false, error: "TITLE_TOO_LONG" });
   });
   test("rejects control characters including newline and tab, C1 and bidi overrides", () => {
-    for (const bad of ["a\u0007", "a\nb", "a\tb", "a\u0085", "a\u007f", "a‮b", "a⁦b", "a⁩b"]) {
+    for (const bad of ["a\u0007", "a\nb", "a\tb", "a\u0085", "a\u007f", "a\u202eb", "a\u2066b", "a\u2069b"]) {
       expect(validateDeck({ title: bad, testId: "" })).toEqual({ ok: false, error: "INVALID_TEXT" });
     }
   });
@@ -39,7 +39,7 @@ describe("validateCard", () => {
     expect(validateCard({ front: "a", back: "b".repeat(2001) })).toEqual({ ok: false, error: "TEXT_TOO_LONG" });
   });
   test("rejects other control characters, C1 and bidi overrides", () => {
-    for (const bad of ["a\u0007", "a\u000b", "a\u000c", "a\u0000", "a\u007f", "a\u0085", "a\u009f", "a‮b", "a⁧b"]) {
+    for (const bad of ["a\u0007", "a\u000b", "a\u000c", "a\u0000", "a\u007f", "a\u0085", "a\u009f", "a\u202eb", "a\u2067b"]) {
       expect(validateCard({ front: bad, back: "B" })).toEqual({ ok: false, error: "INVALID_TEXT" });
       expect(validateCard({ front: "F", back: bad })).toEqual({ ok: false, error: "INVALID_TEXT" });
     }

@@ -1,3 +1,4 @@
+import { isUuid } from "./ids";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Card, CardState, Deck, DeckSummary, ReviewOutcome, StudyRepo } from "./types";
 
@@ -45,8 +46,8 @@ function cardFromDb(r: CardRow): Card {
 
 const deckFromDb = (r: DeckRow): Deck => ({ id: r.id, title: r.title, testId: r.test_id });
 
-function check(error: { message: string } | null, what: string): void {
-  if (error) throw new Error(`${what} failed: ${error.message}`);
+function check(error: { message: string; code?: string } | null, what: string): void {
+  if (error) throw new Error(`${what} failed${error.code ? ` (${error.code})` : ""}: ${error.message}`);
 }
 
 /** Postgres insufficient_privilege: what a row-level-security check reports when it rejects a write. */
@@ -59,6 +60,7 @@ const isDenied = (error: { code?: string } | null) => error?.code === RLS_DENIED
  */
 export function supabaseStudyRepo(userClient: SupabaseClient, adminClient: SupabaseClient): StudyRepo {
   const ownsTest = async (testId: string): Promise<boolean> => {
+    if (!isUuid(testId)) return false;
     const { data, error } = await userClient.from("tests").select("id").eq("id", testId).maybeSingle();
     check(error, "ownsTest");
     return data !== null;
@@ -87,6 +89,7 @@ export function supabaseStudyRepo(userClient: SupabaseClient, adminClient: Supab
       return summarize((data ?? []) as unknown as (DeckRow & { cards: { due: string }[] })[], now);
     },
     async getDeck(userId, deckId, now) {
+      if (!isUuid(deckId)) return null;
       const { data, error } = await userClient
         .from("decks")
         .select(`${DECK_COLUMNS}, cards(due)`)
@@ -108,6 +111,7 @@ export function supabaseStudyRepo(userClient: SupabaseClient, adminClient: Supab
       return deckFromDb(data as DeckRow);
     },
     async updateDeck(userId, deckId, input) {
+      if (!isUuid(deckId)) return null;
       if (input.testId && !(await ownsTest(input.testId))) return null;
       const { data, error } = await userClient
         .from("decks")
@@ -121,11 +125,13 @@ export function supabaseStudyRepo(userClient: SupabaseClient, adminClient: Supab
       return data ? deckFromDb(data as DeckRow) : null;
     },
     async deleteDeck(userId, deckId) {
+      if (!isUuid(deckId)) return false;
       const { data, error } = await userClient.from("decks").delete().eq("id", deckId).eq("user_id", userId).select("id");
       check(error, "deleteDeck");
       return (data?.length ?? 0) > 0;
     },
     async listCards(userId, deckId) {
+      if (!isUuid(deckId)) return [];
       const { data, error } = await userClient
         .from("cards")
         .select(CARD_COLUMNS)
@@ -136,6 +142,7 @@ export function supabaseStudyRepo(userClient: SupabaseClient, adminClient: Supab
       return ((data ?? []) as CardRow[]).map(cardFromDb);
     },
     async addCard(userId, deckId, input) {
+      if (!isUuid(deckId)) return null;
       const { data, error } = await userClient
         .from("cards")
         .insert({ deck_id: deckId, user_id: userId, front: input.front, back: input.back })
@@ -146,6 +153,7 @@ export function supabaseStudyRepo(userClient: SupabaseClient, adminClient: Supab
       return cardFromDb(data as CardRow);
     },
     async updateCard(userId, cardId, input) {
+      if (!isUuid(cardId)) return null;
       const { data, error } = await userClient
         .from("cards")
         .update({ front: input.front, back: input.back })
@@ -157,11 +165,13 @@ export function supabaseStudyRepo(userClient: SupabaseClient, adminClient: Supab
       return data ? cardFromDb(data as CardRow) : null;
     },
     async deleteCard(userId, cardId) {
+      if (!isUuid(cardId)) return false;
       const { data, error } = await userClient.from("cards").delete().eq("id", cardId).eq("user_id", userId).select("id");
       check(error, "deleteCard");
       return (data?.length ?? 0) > 0;
     },
     async getCard(userId, cardId) {
+      if (!isUuid(cardId)) return null;
       const { data, error } = await userClient
         .from("cards")
         .select(CARD_COLUMNS)
@@ -172,6 +182,7 @@ export function supabaseStudyRepo(userClient: SupabaseClient, adminClient: Supab
       return data ? cardFromDb(data as CardRow) : null;
     },
     async dueCards(userId, deckId, now, limit) {
+      if (!isUuid(deckId)) return [];
       const { data, error } = await userClient
         .from("cards")
         .select(CARD_COLUMNS)
@@ -179,11 +190,13 @@ export function supabaseStudyRepo(userClient: SupabaseClient, adminClient: Supab
         .eq("user_id", userId)
         .lte("due", now.toISOString())
         .order("due", { ascending: true })
+        .order("id", { ascending: true })
         .limit(limit);
       check(error, "dueCards");
       return ((data ?? []) as CardRow[]).map(cardFromDb);
     },
     async recordReview(userId, cardId, expectedReps, next, log): Promise<ReviewOutcome> {
+      if (!isUuid(cardId)) return "not_found";
       const { data, error } = await adminClient.rpc("record_review", {
         p_user: userId,
         p_card: cardId,

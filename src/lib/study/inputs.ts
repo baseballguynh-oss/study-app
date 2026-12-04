@@ -27,7 +27,7 @@ const TITLE_BAD = /[\u0000-\u001f\u007f-\u009f]/;
 // Card text: same, except \t, \n and \r are allowed.
 const CARD_BAD = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/;
 // Bidi override and isolate characters can disguise text. Zero-width joiners stay allowed (emoji).
-const BIDI = /[‪-‮⁦-⁩]/;
+const BIDI = /[\u202a-\u202e\u2066-\u2069]/;
 
 // The database counts code points, not UTF-16 units.
 const length = (s: string) => [...s].length;
