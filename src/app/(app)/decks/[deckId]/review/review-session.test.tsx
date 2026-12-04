@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Card } from "@/lib/study/types";
@@ -148,4 +148,31 @@ test("empty state with no cards links to add some", () => {
   setup({ cards: [], nextDueAt: null });
   expect(screen.getByText("This deck has no cards yet.")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /add cards/i })).toHaveAttribute("href", "/decks/d1");
+});
+
+test("after the last card there is a way out: retry and back to deck", async () => {
+  const { onBatchDone } = setup({ cards: [mk(1)] });
+  await userEvent.click(screen.getByRole("button", { name: "Show answer" }));
+  await userEvent.click(screen.getByRole("button", { name: "Good" }));
+  expect(onBatchDone).toHaveBeenCalledTimes(1);
+  await userEvent.click(await screen.findByRole("button", { name: "Check for more cards" }));
+  expect(onBatchDone).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole("link", { name: "Back to deck" })).toHaveAttribute("href", "/decks/d1");
+});
+
+test("space on a focused grade button activates it natively, exactly once", async () => {
+  const { grade } = setup();
+  await userEvent.keyboard(" ");
+  const good = screen.getByRole("button", { name: "Good" });
+  good.focus();
+  await userEvent.keyboard(" ");
+  expect(grade).toHaveBeenCalledTimes(1);
+  expect(grade).toHaveBeenCalledWith({ cardId: "c1", expectedReps: 3, grade: 3 });
+});
+
+test("a repeating digit keydown does not grade", async () => {
+  const { grade } = setup();
+  await userEvent.keyboard(" ");
+  fireEvent.keyDown(window, { key: "3", repeat: true });
+  expect(grade).not.toHaveBeenCalled();
 });

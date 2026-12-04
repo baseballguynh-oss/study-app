@@ -93,9 +93,12 @@ export function ReviewSession(props: ReviewSessionProps) {
       if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || isTypingTarget(e.target)) return;
       if (!card) return;
       if (e.key === " ") {
+        // Let buttons and links keep their native Space activation.
+        const el = e.target instanceof HTMLElement ? e.target.tagName : "";
+        if (revealed || el === "BUTTON" || el === "A") return;
         e.preventDefault();
-        if (!revealed) setRevealed(true);
-      } else if (revealed && !pending && ["1", "2", "3", "4"].includes(e.key)) {
+        setRevealed(true);
+      } else if (revealed && !pending && !e.repeat && ["1", "2", "3", "4"].includes(e.key)) {
         void submit(Number(e.key) as Grade);
       }
     }
@@ -127,6 +130,14 @@ export function ReviewSession(props: ReviewSessionProps) {
       <section className="flex flex-col gap-3">
         <h1 className="text-2xl font-semibold">{deckTitle}</h1>
         <p role="status">Loading more cards...</p>
+        <div className="flex items-center gap-3">
+          <Button type="button" onClick={() => onBatchDone()}>
+            Check for more cards
+          </Button>
+          <Link href={`/decks/${deckId}`} className="underline">
+            Back to deck
+          </Link>
+        </div>
       </section>
     );
   }
