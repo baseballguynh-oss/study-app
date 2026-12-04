@@ -58,11 +58,20 @@ function check(error: { message: string; code?: string } | null, what: string): 
 const RLS_DENIED = "42501";
 const isDenied = (error: { code?: string } | null) => error?.code === RLS_DENIED;
 
+/** The one privileged call the repo needs: record_review, which only the service role may execute. */
+export type RecordReviewRpc = (args: {
+  p_user: string;
+  p_card: string;
+  p_expected_reps: number;
+  p_next: Record<string, unknown>;
+  p_log: Record<string, unknown>;
+}) => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>;
+
 /**
- * Study persistence. Everything runs as the student (RLS applies) except recordReview, which calls the
- * service-role-only record_review function with an explicit p_user. Every unexpected database error throws.
+ * Study persistence. Everything runs as the student (RLS applies) except recordReview, which goes through the
+ * narrow recordReviewRpc (service-role-only record_review function) with an explicit p_user. Every unexpected database error throws.
  */
-export function supabaseStudyRepo(userClient: SupabaseClient, adminClient: SupabaseClient): StudyRepo {
+export function supabaseStudyRepo(userClient: SupabaseClient, recordReviewRpc: RecordReviewRpc): StudyRepo {
   const ownsTest = async (testId: string): Promise<boolean> => {
     if (!isUuid(testId)) return false;
     const { data, error } = await userClient.from("tests").select("id").eq("id", testId).maybeSingle();
@@ -201,7 +210,7 @@ export function supabaseStudyRepo(userClient: SupabaseClient, adminClient: Supab
     },
     async recordReview(userId, cardId, expectedReps, next, log): Promise<ReviewOutcome> {
       if (!isUuid(cardId)) return "not_found";
-      const { data, error } = await adminClient.rpc("record_review", {
+      const { data, error } = await recordReviewRpc({
         p_user: userId,
         p_card: cardId,
         p_expected_reps: expectedReps,

@@ -2,9 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { requireStudent } from "@/lib/auth/page-access";
-import { supabaseStudyRepo } from "@/lib/study/supabase-repo";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getStudyRepo } from "@/lib/study/server";
 import {
   addCardAction,
   deleteCardAction,
@@ -27,7 +25,7 @@ export default function DeckPage({ params }: { params: Promise<{ deckId: string 
 async function DeckDetail({ params }: { params: Promise<{ deckId: string }> }) {
   const { deckId } = await params;
   const userId = await requireStudent();
-  const repo = supabaseStudyRepo(await createSupabaseServerClient(), createSupabaseAdminClient());
+  const repo = await getStudyRepo();
   const deck = await repo.getDeck(userId, deckId, new Date());
   if (!deck) notFound();
   const cards = await repo.listCards(userId, deckId);

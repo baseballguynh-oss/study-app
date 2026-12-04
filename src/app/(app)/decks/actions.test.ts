@@ -17,9 +17,7 @@ vi.mock("@/lib/study/service", () => ({
   updateCard: (...a: unknown[]) => service.updateCard(...a),
   deleteCard: (...a: unknown[]) => service.deleteCard(...a),
 }));
-vi.mock("@/lib/study/supabase-repo", () => ({ supabaseStudyRepo: () => ({}) }));
-vi.mock("@/lib/supabase/admin", () => ({ createSupabaseAdminClient: () => ({}) }));
-vi.mock("@/lib/supabase/server", () => ({ createSupabaseServerClient: async () => ({}) }));
+vi.mock("@/lib/study/server", () => ({ getStudyRepo: async () => ({}) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 import { isRedirectError } from "next/dist/client/components/redirect-error";

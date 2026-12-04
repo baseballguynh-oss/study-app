@@ -5,18 +5,14 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { requireStudent } from "@/lib/auth/page-access";
 import { STUDY_MESSAGES, type StudyErrorCode } from "@/lib/study/inputs";
 import * as service from "@/lib/study/service";
-import { supabaseStudyRepo } from "@/lib/study/supabase-repo";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getStudyRepo } from "@/lib/study/server";
 
 export type FormState = { error: string | null };
 
 const text = (formData: FormData, name: string) => String(formData.get(name) ?? "");
 const fail = (code: StudyErrorCode): FormState => ({ error: STUDY_MESSAGES[code] });
 
-async function repo() {
-  return supabaseStudyRepo(await createSupabaseServerClient(), createSupabaseAdminClient());
-}
+const repo = getStudyRepo;
 
 /**
  * Runs the repo-backed part of an action. An unexpected throw becomes a generic form error; the log carries the

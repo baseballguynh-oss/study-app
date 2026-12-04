@@ -2,9 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Button } from "@/components/ui/button";
 import { requireStudent } from "@/lib/auth/page-access";
-import { supabaseStudyRepo } from "@/lib/study/supabase-repo";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getStudyRepo } from "@/lib/study/server";
 import { createDeckAction } from "./actions";
 import { NewDeckForm } from "./deck-forms";
 
@@ -21,7 +19,7 @@ export default function DecksPage() {
 
 async function DeckList() {
   const userId = await requireStudent();
-  const repo = supabaseStudyRepo(await createSupabaseServerClient(), createSupabaseAdminClient());
+  const repo = await getStudyRepo();
   const decks = await repo.listDecks(userId, new Date());
 
   return (

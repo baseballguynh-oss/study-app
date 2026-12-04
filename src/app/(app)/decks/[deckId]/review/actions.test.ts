@@ -13,9 +13,7 @@ const reviewCard = vi.fn(async (...args: unknown[]) => {
 
 vi.mock("@/lib/auth/page-access", () => ({ requireStudent: () => requireStudent() }));
 vi.mock("@/lib/study/service", () => ({ reviewCard: (...a: unknown[]) => reviewCard(...a) }));
-vi.mock("@/lib/study/supabase-repo", () => ({ supabaseStudyRepo: () => ({ fake: "repo" }) }));
-vi.mock("@/lib/supabase/admin", () => ({ createSupabaseAdminClient: () => ({}) }));
-vi.mock("@/lib/supabase/server", () => ({ createSupabaseServerClient: async () => ({}) }));
+vi.mock("@/lib/study/server", () => ({ getStudyRepo: async () => ({ fake: "repo" }) }));
 
 import { gradeCardAction } from "./actions";
 

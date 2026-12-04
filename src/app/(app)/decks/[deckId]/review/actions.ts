@@ -2,10 +2,8 @@
 
 import { requireStudent } from "@/lib/auth/page-access";
 import { reviewCard } from "@/lib/study/service";
-import { supabaseStudyRepo } from "@/lib/study/supabase-repo";
+import { getStudyRepo } from "@/lib/study/server";
 import type { Grade, ReviewOutcome } from "@/lib/study/types";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const isGrade = (g: unknown): g is Grade => g === 1 || g === 2 || g === 3 || g === 4;
 
@@ -29,6 +27,6 @@ export async function gradeCardAction(input: {
   ) {
     return "not_found";
   }
-  const repo = supabaseStudyRepo(await createSupabaseServerClient(), createSupabaseAdminClient());
+  const repo = await getStudyRepo();
   return reviewCard(repo, userId, cardId, expectedReps, grade, new Date());
 }

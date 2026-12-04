@@ -2,8 +2,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { requireStudent } from "@/lib/auth/page-access";
 import { getStudentTimeZone } from "@/lib/profile/student-time-zone";
-import { supabaseStudyRepo } from "@/lib/study/supabase-repo";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { getStudyRepo } from "@/lib/study/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { gradeCardAction } from "./actions";
 import { ReviewSessionWithRefresh } from "./review-session";
@@ -24,7 +23,7 @@ async function Review({ params }: { params: Promise<{ deckId: string }> }) {
   const { deckId } = await params;
   const userId = await requireStudent();
   const supabase = await createSupabaseServerClient();
-  const repo = supabaseStudyRepo(supabase, createSupabaseAdminClient());
+  const repo = await getStudyRepo();
   const now = new Date();
   const deck = await repo.getDeck(userId, deckId, now);
   if (!deck) notFound();

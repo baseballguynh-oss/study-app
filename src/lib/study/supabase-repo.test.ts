@@ -18,7 +18,10 @@ const trap = new Proxy(
   },
 ) as unknown as SupabaseClient;
 
-const repo = supabaseStudyRepo(trap, trap);
+const trapRpc = (): never => {
+  throw new Error("unexpected rpc() call");
+};
+const repo = supabaseStudyRepo(trap, trapRpc);
 const U = "00000000-0000-4000-8000-000000000001";
 const schedule = {} as CardSchedule;
 const log = {} as ReviewLogEntry;
@@ -38,8 +41,7 @@ test("regression: a non-uuid id reads as not found without querying", async () =
 });
 
 test("an unexpected database error is thrown with its Postgres code attached", async () => {
-  const admin = { rpc: async () => ({ data: null, error: { message: "boom", code: "XX000" } }) } as unknown as SupabaseClient;
-  const err = await supabaseStudyRepo(trap, admin)
+  const err = await supabaseStudyRepo(trap, async () => ({ data: null, error: { message: "boom", code: "XX000" } }))
     .recordReview(U, U, 0, schedule, log)
     .catch((e: unknown) => e);
   expect((err as { code?: string }).code).toBe("XX000");

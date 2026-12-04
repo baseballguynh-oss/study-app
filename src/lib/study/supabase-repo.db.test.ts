@@ -3,10 +3,10 @@ import type pg from "pg";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { asService, asUser, freshDb, insertUser, resetRole } from "../../../test/db/helpers";
 import { gradeCard } from "./scheduler";
-import { supabaseStudyRepo } from "./supabase-repo";
+import { supabaseStudyRepo, type RecordReviewRpc } from "./supabase-repo";
 import type { CardSchedule } from "./types";
 
-// There is no PostgREST here, so the admin client is a stub whose rpc() runs the same function, with the same
+// There is no PostgREST here, so the rpc function is a stub that runs the same function, with the same
 // named arguments, against the real database as the service role. That pins the repo's JSON keys to what
 // record_review actually reads.
 
@@ -24,9 +24,10 @@ afterEach(async () => {
 
 type RpcCall = { name: string; args: Record<string, unknown> };
 
-function adminStub(calls: RpcCall[]): SupabaseClient {
-  return {
-    async rpc(name: string, args: Record<string, unknown>) {
+function rpcStub(calls: RpcCall[]): RecordReviewRpc {
+  const name = "record_review";
+  return async (typed) => {
+      const args: Record<string, unknown> = typed;
       calls.push({ name, args });
       try {
         if (!/^[a-z_]+$/.test(name) || !Object.keys(args).every((k) => /^[a-z_]+$/.test(k))) throw new Error("bad name");
@@ -40,8 +41,7 @@ function adminStub(calls: RpcCall[]): SupabaseClient {
         const err = e as { message: string; code?: string };
         return { data: null, error: { message: err.message, code: err.code } };
       }
-    },
-  } as unknown as SupabaseClient;
+  };
 }
 
 async function seedCard(owner: string): Promise<string> {
@@ -79,7 +79,7 @@ test("recordReview sends the keys record_review reads, applies the grade once, t
   const cardId = await seedCard(a);
   const { next, log } = gradeCard(fresh, 3, NOW);
   const calls: RpcCall[] = [];
-  const repo = supabaseStudyRepo({} as SupabaseClient, adminStub(calls));
+  const repo = supabaseStudyRepo({} as SupabaseClient, rpcStub(calls));
 
   expect(await repo.recordReview(a, cardId, 0, next, log)).toBe("recorded");
   expect(await repo.recordReview(a, cardId, 0, next, log)).toBe("stale");
@@ -115,7 +115,7 @@ test("recordReview for another student's card is not_found and writes nothing", 
   const cardId = await seedCard(a);
   const { next, log } = gradeCard(fresh, 3, NOW);
   const calls: RpcCall[] = [];
-  const repo = supabaseStudyRepo({} as SupabaseClient, adminStub(calls));
+  const repo = supabaseStudyRepo({} as SupabaseClient, rpcStub(calls));
 
   expect(await repo.recordReview(b, cardId, 0, next, log)).toBe("not_found");
   expect(calls[0].args.p_user).toBe(b);
