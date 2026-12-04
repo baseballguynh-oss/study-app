@@ -17,7 +17,7 @@ describe("validateDeck", () => {
     }
   });
   test("allows zero-width joiner for emoji", () => {
-    expect(validateDeck({ title: "👩‍🔬 Lab", testId: "" }).ok).toBe(true);
+    expect(validateDeck({ title: "\u{1F469}\u200d\u{1F52C} Lab", testId: "" }).ok).toBe(true);
   });
 });
 
@@ -28,6 +28,20 @@ describe("validateCard", () => {
       value: { front: "line1\nline2", back: "A" },
     });
     expect(validateCard({ front: "a\r\nb\tc", back: "x" }).ok).toBe(true);
+  });
+  test("normalizes CRLF and a lone CR to LF before counting, so browser line breaks do not eat the limit", () => {
+    const lines = Array.from({ length: 10 }, () => "a".repeat(1986 / 10 | 0));
+    lines[0] += "a".repeat(1986 - lines.join("").length); // 1,986 visible characters + 9 breaks = 1,995 with LF
+    const crlf = lines.join("\r\n"); // 2,004 UTF-16 units as typed in a browser
+    expect(crlf.length).toBe(2004);
+    expect(validateCard({ front: crlf, back: "B" })).toEqual({ ok: true, value: { front: lines.join("\n"), back: "B" } });
+    expect(validateCard({ front: "F", back: "a\rb\r\nc" })).toEqual({ ok: true, value: { front: "F", back: "a\nb\nc" } });
+  });
+  test("still rejects 2,001 characters after normalization", () => {
+    expect(validateCard({ front: `${"a".repeat(1000)}\r\n${"a".repeat(1000)}`, back: "B" })).toEqual({
+      ok: false,
+      error: "TEXT_TOO_LONG",
+    });
   });
   test("requires both sides", () => {
     expect(validateCard({ front: "   ", back: "A" })).toEqual({ ok: false, error: "FRONT_REQUIRED" });
@@ -54,6 +68,7 @@ test("STUDY_MESSAGES has the exact copy", () => {
     BACK_REQUIRED: "The back of the card can't be empty.",
     TEXT_TOO_LONG: "Each side can be up to 2,000 characters.",
     INVALID_TEXT: "Remove hidden special characters and try again.",
+    UNEXPECTED: "Something went wrong. Please try again.",
     NOT_FOUND: "That item no longer exists.",
   });
 });

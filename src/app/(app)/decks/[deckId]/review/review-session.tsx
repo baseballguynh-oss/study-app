@@ -31,7 +31,7 @@ function formatDue(iso: string, timeZone: string): string {
   const date = new Date(iso);
   const day = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "long", month: "short", day: "numeric" }).format(date);
   const time = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(date);
-  return `${day} at ${time}`.replace(/[  ]/g, " ");
+  return `${day} at ${time}`.replace(/[\u202f\u00a0]/g, " ");
 }
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -111,7 +111,12 @@ export function ReviewSession(props: ReviewSessionProps) {
       <section className="flex flex-col gap-3">
         <h1 className="text-2xl font-semibold">{deckTitle}</h1>
         {nextDueAt ? (
-          <p>All caught up! Next card is due {formatDue(nextDueAt, timeZone)}.</p>
+          <>
+            <p>All caught up! Next card is due {formatDue(nextDueAt, timeZone)}.</p>
+            <Link href={`/decks/${deckId}`} className="underline">
+              Back to deck
+            </Link>
+          </>
         ) : (
           <p>
             This deck has no cards yet.{" "}

@@ -5,7 +5,8 @@ export type StudyErrorCode =
   | "BACK_REQUIRED"
   | "TEXT_TOO_LONG"
   | "INVALID_TEXT"
-  | "NOT_FOUND";
+  | "NOT_FOUND"
+  | "UNEXPECTED";
 
 export const STUDY_MESSAGES: Record<StudyErrorCode, string> = {
   TITLE_REQUIRED: "Give the deck a name.",
@@ -15,6 +16,7 @@ export const STUDY_MESSAGES: Record<StudyErrorCode, string> = {
   TEXT_TOO_LONG: "Each side can be up to 2,000 characters.",
   INVALID_TEXT: "Remove hidden special characters and try again.",
   NOT_FOUND: "That item no longer exists.",
+  UNEXPECTED: "Something went wrong. Please try again.",
 };
 
 export type Validated<T, E extends StudyErrorCode> = { ok: true; value: T } | { ok: false; error: E };
@@ -47,12 +49,17 @@ export function validateDeck(raw: { title: string; testId: string | null }): Val
 export type CardInput = { front: string; back: string };
 export type CardError = "FRONT_REQUIRED" | "BACK_REQUIRED" | "TEXT_TOO_LONG" | "INVALID_TEXT";
 
+// Browsers submit textarea line breaks as CRLF; the database counts each character, so store plain LF.
+const toLf = (s: string) => s.replace(/\r\n?/g, "\n");
+
 export function validateCard(raw: { front: string; back: string }): Validated<CardInput, CardError> {
-  const front = raw.front.trim();
-  const back = raw.back.trim();
+  const rawFront = toLf(raw.front);
+  const rawBack = toLf(raw.back);
+  const front = rawFront.trim();
+  const back = rawBack.trim();
   if (front === "") return { ok: false, error: "FRONT_REQUIRED" };
   if (back === "") return { ok: false, error: "BACK_REQUIRED" };
-  for (const side of [raw.front, raw.back]) {
+  for (const side of [rawFront, rawBack]) {
     if (CARD_BAD.test(side) || BIDI.test(side)) return { ok: false, error: "INVALID_TEXT" };
   }
   if (length(front) > SIDE_MAX || length(back) > SIDE_MAX) return { ok: false, error: "TEXT_TOO_LONG" };

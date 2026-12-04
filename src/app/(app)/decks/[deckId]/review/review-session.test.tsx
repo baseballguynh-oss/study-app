@@ -144,6 +144,11 @@ test("empty state with a next due date", () => {
   expect(screen.getByText("All caught up! Next card is due Saturday, Dec 5 at 9:00 AM.")).toBeInTheDocument();
 });
 
+test("the all caught up state links back to the deck", () => {
+  setup({ cards: [], nextDueAt: "2026-12-05T15:00:00Z" });
+  expect(screen.getByRole("link", { name: "Back to deck" })).toHaveAttribute("href", "/decks/d1");
+});
+
 test("empty state with no cards links to add some", () => {
   setup({ cards: [], nextDueAt: null });
   expect(screen.getByText("This deck has no cards yet.")).toBeInTheDocument();
