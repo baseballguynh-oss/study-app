@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { validateOnboarding } from "@/lib/profile/onboarding";
+import { completeOnboarding } from "@/lib/profile/save-onboarding";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getCurrentUserId } from "@/lib/supabase/server";
 
@@ -25,18 +26,10 @@ export async function saveOnboarding(_prev: OnboardingState, formData: FormData)
   });
   if (!result.ok) return { error: MESSAGES[result.error] };
 
-  // age_confirmed_at / onboarded_at are not student-writable, so this uses the service role.
-  const now = new Date().toISOString();
-  const { error } = await createSupabaseAdminClient()
-    .from("profiles")
-    .update({
-      display_name: result.value.displayName,
-      timezone: result.value.timezone,
-      age_confirmed_at: now,
-      onboarded_at: now,
-    })
-    .eq("id", userId);
-  if (error) return { error: "Could not save your profile. Please try again." };
+  // Service role write, only while not yet onboarded (keeps the original age_confirmed_at on a re-run).
+  const saved = await completeOnboarding(createSupabaseAdminClient(), userId, result.value, new Date());
+  if (saved === "error") return { error: "Could not save your profile. Please try again." };
 
+  // "saved" and "already_onboarded" both continue to the dashboard.
   redirect("/dashboard");
 }
