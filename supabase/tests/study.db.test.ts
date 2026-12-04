@@ -164,9 +164,54 @@ test("deleting a test keeps its deck", async () => {
     [a],
   );
   const deck = await makeDeck(a, rows[0].id);
-  await resetRole(db);
+  await asUser(db, a);
   await db.query("delete from tests where id=$1", [rows[0].id]);
+  await resetRole(db);
   expect((await db.query("select test_id from decks where id=$1", [deck])).rows[0].test_id).toBeNull();
+});
+
+test("a student cannot re-link their own deck to another student's test", async () => {
+  await resetRole(db);
+  const { rows } = await db.query<{ id: string }>(
+    "insert into tests(user_id,title,test_date) values ($1,'Final','2030-01-01') returning id",
+    [a],
+  );
+  const deck = await makeDeck(b);
+  await asUser(db, b);
+  await expect(db.query("update decks set test_id=$1 where id=$2", [rows[0].id, deck])).rejects.toThrow(
+    /row-level security/,
+  );
+  await resetRole(db);
+  expect((await db.query("select test_id from decks where id=$1", [deck])).rows[0].test_id).toBeNull();
+});
+
+test("a student cannot read, change or delete another student's deck, card or logs", async () => {
+  const deck = await makeDeck(a);
+  const card = await makeCard(a, deck);
+  await asService(db);
+  await record(db, a, card);
+
+  await asUser(db, b);
+  expect((await db.query("select 1 from decks where id=$1", [deck])).rowCount).toBe(0);
+  expect((await db.query("select 1 from cards where id=$1", [card])).rowCount).toBe(0);
+  expect((await db.query("select 1 from review_logs where card_id=$1", [card])).rowCount).toBe(0);
+  expect((await db.query("update decks set title='Hacked' where id=$1", [deck])).rowCount).toBe(0);
+  expect((await db.query("update cards set front='Hacked' where id=$1", [card])).rowCount).toBe(0);
+  expect((await db.query("delete from cards where id=$1", [card])).rowCount).toBe(0);
+  expect((await db.query("delete from decks where id=$1", [deck])).rowCount).toBe(0);
+
+  await resetRole(db);
+  expect((await db.query("select title from decks where id=$1", [deck])).rows[0].title).toBe("Bio");
+  expect((await db.query("select front from cards where id=$1", [card])).rows[0].front).toBe("Q");
+  expect((await db.query("select count(*)::int c from review_logs where card_id=$1", [card])).rows[0].c).toBe(1);
+});
+
+test("anon cannot touch decks, cards or review logs", async () => {
+  await asUser(db, null);
+  for (const table of ["decks", "cards", "review_logs"]) {
+    await expect(db.query(`select * from ${table}`)).rejects.toThrow(/permission denied/);
+  }
+  await expect(db.query("insert into decks(user_id,title) values ($1,'x')", [a])).rejects.toThrow(/permission denied/);
 });
 
 test("deleting a deck removes its cards and logs", async () => {
