@@ -758,6 +758,8 @@ Two-stage self-review (functional against spec §7 and Review Focus 1, 2, 4, 5; 
 
 ## Later plans (written after this one ships, each against the same spec)
 
+Work deferred from this plan, grouped by target plan (including what must be done before live Stripe keys): [carry-forward.md](carry-forward.md).
+
 | Plan | Spec sections | Delivers |
 |---|---|---|
 | 2 — Decks & tests | §6.6 (free part), §6.3 manual add + confirm UI, due-date dashboard | Decks/cards CRUD, FSRS reviews, manual tests, dashboard |
