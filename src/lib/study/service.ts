@@ -27,8 +27,8 @@ export async function updateDeck(
   return deck ? { ok: true, value: deck } : { ok: false, error: "NOT_FOUND" };
 }
 
-export async function deleteDeck(repo: StudyRepo, userId: string, deckId: string): Promise<{ ok: boolean }> {
-  return { ok: await repo.deleteDeck(userId, deckId) };
+export async function deleteDeck(repo: StudyRepo, userId: string, deckId: string): Promise<ServiceResult<true, "NOT_FOUND">> {
+  return (await repo.deleteDeck(userId, deckId)) ? { ok: true, value: true } : { ok: false, error: "NOT_FOUND" };
 }
 
 export async function addCard(
@@ -55,8 +55,8 @@ export async function updateCard(
   return card ? { ok: true, value: card } : { ok: false, error: "NOT_FOUND" };
 }
 
-export async function deleteCard(repo: StudyRepo, userId: string, cardId: string): Promise<{ ok: boolean }> {
-  return { ok: await repo.deleteCard(userId, cardId) };
+export async function deleteCard(repo: StudyRepo, userId: string, cardId: string): Promise<ServiceResult<true, "NOT_FOUND">> {
+  return (await repo.deleteCard(userId, cardId)) ? { ok: true, value: true } : { ok: false, error: "NOT_FOUND" };
 }
 
 /**

@@ -29,10 +29,10 @@ describe("decks", () => {
     if (!d.ok) throw new Error("setup");
     expect(await updateDeck(repo, "B", d.value.id, { title: "X", testId: "" })).toEqual({ ok: false, error: "NOT_FOUND" });
     expect(await updateDeck(repo, "B", d.value.id, { title: "", testId: "" })).toEqual({ ok: false, error: "TITLE_REQUIRED" });
-    expect(await deleteDeck(repo, "B", d.value.id)).toEqual({ ok: false });
+    expect(await deleteDeck(repo, "B", d.value.id)).toEqual({ ok: false, error: "NOT_FOUND" });
     expect((await repo.getDeck("A", d.value.id, NOW))?.title).toBe("Bio");
     expect(await updateDeck(repo, "A", d.value.id, { title: "Chem", testId: TEST_A })).toMatchObject({ ok: true, value: { title: "Chem", testId: TEST_A } });
-    expect(await deleteDeck(repo, "A", d.value.id)).toEqual({ ok: true });
+    expect(await deleteDeck(repo, "A", d.value.id)).toEqual({ ok: true, value: true });
   });
 });
 
@@ -55,8 +55,8 @@ describe("cards", () => {
     expect(await updateCard(repo, "B", c.value.id, { front: "X", back: "Y" })).toEqual({ ok: false, error: "NOT_FOUND" });
     expect(await updateCard(repo, "A", c.value.id, { front: "", back: "Y" })).toEqual({ ok: false, error: "FRONT_REQUIRED" });
     expect(await updateCard(repo, "A", c.value.id, { front: "X", back: "Y" })).toMatchObject({ ok: true, value: { front: "X" } });
-    expect(await deleteCard(repo, "B", c.value.id)).toEqual({ ok: false });
-    expect(await deleteCard(repo, "A", c.value.id)).toEqual({ ok: true });
+    expect(await deleteCard(repo, "B", c.value.id)).toEqual({ ok: false, error: "NOT_FOUND" });
+    expect(await deleteCard(repo, "A", c.value.id)).toEqual({ ok: true, value: true });
   });
 });
 
@@ -71,8 +71,8 @@ describe("forged ids", () => {
     expect(await updateDeck(repo, "A", d.value.id, { title: "X", testId: "nope" })).toEqual({ ok: false, error: "NOT_FOUND" });
     expect(await addCard(repo, "A", "nope", { front: "Q", back: "A" })).toEqual({ ok: false, error: "NOT_FOUND" });
     expect(await updateCard(repo, "A", "nope", { front: "Q", back: "A" })).toEqual({ ok: false, error: "NOT_FOUND" });
-    expect(await deleteCard(repo, "A", "nope")).toEqual({ ok: false });
-    expect(await deleteDeck(repo, "A", "nope")).toEqual({ ok: false });
+    expect(await deleteCard(repo, "A", "nope")).toEqual({ ok: false, error: "NOT_FOUND" });
+    expect(await deleteDeck(repo, "A", "nope")).toEqual({ ok: false, error: "NOT_FOUND" });
     expect(await repo.getCard("A", "nope")).toBeNull();
     expect(await repo.listCards("A", "nope")).toEqual([]);
     expect(await repo.dueCards("A", "nope", NOW, 5)).toEqual([]);
