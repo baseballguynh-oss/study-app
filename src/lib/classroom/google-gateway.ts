@@ -11,6 +11,7 @@ const SUBMISSION_CAP = 500;
 const MAX_AGE_MS = 60 * 24 * 60 * 60 * 1000;
 const TITLE_MAX = 300;
 const TIMEOUT_MS = 15_000;
+const MAX_PAGES = 20;
 
 export type GoogleGatewayOptions = {
   clientId: string;
@@ -77,8 +78,9 @@ export function googleClassroomGateway(opts: GoogleGatewayOptions): ClassroomGat
     let body: unknown;
     try {
       body = await res.json();
-    } catch {
-      throw new GoogleError("BAD_RESPONSE");
+    } catch (e) {
+      // Only a malformed body is a bad response; abort or network failures while reading are transient.
+      throw new GoogleError(e instanceof SyntaxError ? "BAD_RESPONSE" : "UNAVAILABLE");
     }
     if (!isObject(body)) throw new GoogleError("BAD_RESPONSE");
     return body;
@@ -116,8 +118,8 @@ export function googleClassroomGateway(opts: GoogleGatewayOptions): ClassroomGat
   }
 
   /**
-   * Pages through a list endpoint. `map` returns null to stop (ordered feeds that went stale).
-   * Stops at the cap or when there is no further page.
+   * Pages through a list endpoint. `map` returns null to stop (ordered feeds that went stale)
+   * or undefined to skip the entry. Stops at the cap, at MAX_PAGES, or when there is no further page.
    */
   async function collect<T>(
     accessToken: string,
@@ -125,11 +127,11 @@ export function googleClassroomGateway(opts: GoogleGatewayOptions): ClassroomGat
     query: Record<string, string>,
     field: string,
     cap: number,
-    map: (raw: Json) => T | null,
+    map: (raw: Json) => T | null | undefined,
   ): Promise<T[]> {
     const out: T[] = [];
     let pageToken: string | undefined;
-    for (;;) {
+    for (let page = 0; page < MAX_PAGES; page++) {
       const { body, next } = await apiPage(accessToken, path, query, pageToken);
       const raw = body[field];
       if (raw !== undefined && !Array.isArray(raw)) throw new GoogleError("BAD_RESPONSE");
@@ -137,12 +139,14 @@ export function googleClassroomGateway(opts: GoogleGatewayOptions): ClassroomGat
         if (!isObject(r)) throw new GoogleError("BAD_RESPONSE");
         const mapped = map(r);
         if (mapped === null) return out;
+        if (mapped === undefined) continue;
         out.push(mapped);
         if (out.length >= cap) return out;
       }
       if (!next) return out;
       pageToken = next;
     }
+    return out;
   }
 
   function mapItem(kind: GItem["kind"], courseId: string, r: Json): GItem | null {
@@ -258,8 +262,9 @@ export function googleClassroomGateway(opts: GoogleGatewayOptions): ClassroomGat
         SUBMISSION_CAP,
         (r) => {
           const courseWorkId = str(r.courseWorkId);
-          const updatedAt = str(r.updateTime);
-          if (!courseWorkId || !updatedAt) throw new GoogleError("BAD_RESPONSE");
+          if (!courseWorkId) throw new GoogleError("BAD_RESPONSE");
+          const updatedAt = str(r.updateTime) ?? str(r.creationTime);
+          if (!updatedAt) return undefined; // untouched submission with no timestamps: nothing to track
           return { courseWorkId, state: str(r.state) ?? "", updatedAt };
         },
       );

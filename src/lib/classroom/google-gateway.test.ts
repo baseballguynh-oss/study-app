@@ -284,6 +284,52 @@ describe("listMySubmissions", () => {
   });
 });
 
+describe("submission timestamps", () => {
+  it("falls back to creationTime and skips submissions with no timestamp", async () => {
+    const { gw } = harness(() =>
+      json({
+        studentSubmissions: [
+          { courseWorkId: "w1", state: "NEW", creationTime: "2026-11-01T00:00:00Z" },
+          { courseWorkId: "w2", state: "NEW" },
+          { courseWorkId: "w3", state: "NEW", updateTime: "2026-12-01T00:00:00Z", creationTime: "2026-11-01T00:00:00Z" },
+        ],
+      }),
+    );
+    expect(await gw.listMySubmissions("t", "c1")).toEqual([
+      { courseWorkId: "w1", state: "NEW", updatedAt: "2026-11-01T00:00:00Z" },
+      { courseWorkId: "w3", state: "NEW", updatedAt: "2026-12-01T00:00:00Z" },
+    ]);
+  });
+});
+
+describe("paging and transport robustness", () => {
+  it("stops after 20 pages of endless empty pages", async () => {
+    const { gw, calls } = harness(() => json({ nextPageToken: "again" }));
+    expect(await gw.listMySubmissions("t", "c1")).toEqual([]);
+    expect(calls).toHaveLength(20);
+  });
+
+  it("maps abort/timeout from fetch to UNAVAILABLE", async () => {
+    for (const name of ["AbortError", "TimeoutError"]) {
+      const { gw } = harness(() => {
+        throw new DOMException("x", name);
+      });
+      expect(await codeOf(gw.listActiveCourses("t"))).toBe("UNAVAILABLE");
+    }
+  });
+
+  it("maps abort/timeout while reading the body to UNAVAILABLE, bad JSON stays BAD_RESPONSE", async () => {
+    for (const name of ["AbortError", "TimeoutError"]) {
+      const res = new Response("{}", { status: 200 });
+      res.json = () => Promise.reject(new DOMException("x", name));
+      const { gw } = harness(() => res);
+      expect(await codeOf(gw.listActiveCourses("t"))).toBe("UNAVAILABLE");
+    }
+    const bad = harness(() => new Response("nope", { status: 200 }));
+    expect(await codeOf(bad.gw.listActiveCourses("t"))).toBe("BAD_RESPONSE");
+  });
+});
+
 describe("list error mapping", () => {
   it.each([
     [401, "UNAUTHORIZED"],
