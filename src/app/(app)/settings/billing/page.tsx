@@ -1,10 +1,9 @@
-import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { requireStudent } from "@/lib/auth/page-access";
 import { billingStatusFrom } from "@/lib/billing/portal";
 import { supabaseBillingRepo } from "@/lib/billing/supabase-repo";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { getUserAccess } from "@/lib/supabase/server";
 import { ManageBillingButton } from "./manage-billing-button";
 
 export default function BillingSettingsPage() {
@@ -19,11 +18,9 @@ export default function BillingSettingsPage() {
 
 async function BillingDetails() {
   // Server-side gate in addition to the proxy.
-  const access = await getUserAccess();
-  if (access.kind === "signed_out") redirect("/login");
-  if (access.kind === "not_onboarded") redirect("/onboarding");
+  const userId = await requireStudent();
 
-  const s = billingStatusFrom(await supabaseBillingRepo(createSupabaseAdminClient()).getSubscription(access.userId));
+  const s = billingStatusFrom(await supabaseBillingRepo(createSupabaseAdminClient()).getSubscription(userId));
   const date = s.currentPeriodEnd
     ? new Date(s.currentPeriodEnd).toLocaleDateString("en-US", { dateStyle: "long", timeZone: "UTC" })
     : null;

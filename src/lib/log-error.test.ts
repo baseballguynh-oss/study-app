@@ -27,6 +27,17 @@ test("Stripe error: name, type, code and statusCode, never message or request id
   });
 });
 
+test("a Postgres-style code on a plain error passes through the safe filter", () => {
+  expect(errorLogFields(Object.assign(new Error("secret card text"), { code: "42501" }))).toEqual({ name: "Error", code: "42501" });
+});
+
+test("a code that is not a short identifier, or not a string, is not logged", () => {
+  expect(errorLogFields(Object.assign(new Error("x"), { code: "mom@example.com" }))).toEqual({ name: "Error" });
+  expect(errorLogFields(Object.assign(new Error("x"), { code: "a".repeat(65) }))).toEqual({ name: "Error" });
+  expect(errorLogFields(Object.assign(new Error("x"), { code: 42501 }))).toEqual({ name: "Error" });
+  expect(errorLogFields(Object.assign(new Error("x"), { code: undefined }))).toEqual({ name: "Error" });
+});
+
 test("non-Error throwables are logged as unknown", () => {
   expect(errorLogFields("mom@example.com")).toEqual({ name: "unknown" });
   expect(errorLogFields({ name: "x", message: "secret" })).toEqual({ name: "unknown" });
