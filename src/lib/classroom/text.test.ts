@@ -1,8 +1,8 @@
 import { cleanText, contentHash, safeClassroomLink } from "./text";
 
 test("cleanText replaces bidi and control characters but keeps newline and tab", () => {
-  expect(cleanText("a‮b\u0007c\nd", 300)).toBe("a b c\nd");
-  expect(cleanText("a\tb\u0085c⁦d", 300)).toBe("a\tb c d");
+  expect(cleanText("a\u202eb\u0007c\nd", 300)).toBe("a b c\nd");
+  expect(cleanText("a\tb\u0085c\u2066d", 300)).toBe("a\tb c d");
 });
 test("cleanText clamps by code points and never splits a surrogate pair", () => {
   expect(cleanText("\u{1F600}\u{1F600}\u{1F600}", 2)).toBe("\u{1F600}\u{1F600}");
