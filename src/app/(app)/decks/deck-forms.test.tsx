@@ -1,7 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { AddCardForm, CardRow, DeckSettingsForm, DeleteDeckForm, NewDeckForm, type FormAction } from "./deck-forms";
+import type { FormAction } from "@/lib/actions/form-state";
+import { AddCardForm, CardRow, DeckSettingsForm, DeleteDeckForm, NewDeckForm } from "./deck-forms";
 
 const failing = vi.fn(async () => ({ error: "Give the deck a name." }));
 const succeeding = vi.fn(async () => ({ error: null }));

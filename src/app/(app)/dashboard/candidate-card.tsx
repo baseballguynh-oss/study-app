@@ -1,20 +1,13 @@
 "use client";
 
 import { useActionState, useId, useState } from "react";
-import { useKeepOnError, type KeepFormAction } from "@/components/forms/use-keep-on-error";
+import { ErrorText } from "@/components/forms/error-text";
+import { shortLabel } from "@/components/forms/short-label";
+import { useKeepOnError } from "@/components/forms/use-keep-on-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-
-const INITIAL = { error: null as string | null };
-
-function ErrorText({ error }: { error: string | null }) {
-  return error ? (
-    <p role="alert" className="text-sm text-destructive">
-      {error}
-    </p>
-  ) : null;
-}
+import { INITIAL_FORM_STATE, type FormAction } from "@/lib/actions/form-state";
 
 /** "Is this a test?" for a detected test: confirm it, fix its date, or dismiss it. The card leaves the list after success. */
 export function CandidateCard({
@@ -30,16 +23,16 @@ export function CandidateCard({
   /** Earliest and latest pickable test dates (yyyy-mm-dd, student's today and a year out). */
   min: string;
   max: string;
-  confirmAction: KeepFormAction;
-  dismissAction: KeepFormAction;
+  confirmAction: FormAction;
+  dismissAction: FormAction;
 }) {
   const promptId = useId();
   const dateId = useId();
   const formId = useId();
-  const label = candidate.title.slice(0, 40);
+  const label = shortLabel(candidate.title);
   const [editing, setEditing] = useState(false);
-  const [confirmState, runConfirm, confirming] = useActionState(confirmAction, INITIAL);
-  const [dismissState, runDismiss, dismissing] = useActionState(dismissAction, INITIAL);
+  const [confirmState, runConfirm, confirming] = useActionState(confirmAction, INITIAL_FORM_STATE);
+  const [dismissState, runDismiss, dismissing] = useActionState(dismissAction, INITIAL_FORM_STATE);
   const { state: saveState, onSubmit, isPending: saving } = useKeepOnError(confirmAction);
 
   return (
@@ -59,7 +52,7 @@ export function CandidateCard({
           variant="outline"
           aria-label={`Edit date: ${label}`}
           aria-expanded={editing}
-          aria-controls={formId}
+          aria-controls={editing ? formId : undefined}
           onClick={() => setEditing((v) => !v)}
         >
           Edit date

@@ -1,15 +1,14 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { AssignmentItem } from "@/components/planner/assignment-item";
 import { requireStudent } from "@/lib/auth/page-access";
 import { buildDashboard, candidatePrompt } from "@/lib/planner/dashboard";
 import { getPlannerRepo } from "@/lib/planner/server";
-import type { Assignment } from "@/lib/planner/types";
 import { getStudentProfile } from "@/lib/profile/student-profile";
 import { getStudyRepo } from "@/lib/study/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { addDays, dayLabel, localDateOf, timeLabelOf } from "@/lib/time/local";
+import { addDays, localDateOf } from "@/lib/time/local";
 import { confirmTestAction, dismissTestAction, toggleAssignmentAction } from "../planner/actions";
-import { DoneCheckbox } from "../planner/planner-forms";
 import { CandidateCard } from "./candidate-card";
 
 export default function DashboardPage() {
@@ -46,22 +45,6 @@ async function Dashboard() {
   const model = buildDashboard({ tests, assignments, decks, timeZone, now });
   const empty =
     model.candidates.length === 0 && model.overdue.length === 0 && model.days.length === 0 && model.reviewDecks.length === 0;
-
-  const AssignmentItem = ({ a, when }: { a: Assignment; when: string }) => {
-    const done = a.completedAt !== null;
-    return (
-      <li className="flex items-start gap-3 rounded-md border p-3">
-        <DoneCheckbox assignmentId={a.id} completed={done} title={a.title} action={toggleAssignmentAction} />
-        <div className="flex flex-1 flex-col gap-0.5">
-          <span className={`font-medium ${done ? "text-muted-foreground line-through" : ""}`}>{a.title}</span>
-          <span className="text-sm text-muted-foreground">
-            {a.courseLabel ? `${a.courseLabel} \u00b7 ` : ""}
-            {when}
-          </span>
-        </div>
-      </li>
-    );
-  };
 
   return (
     <>
@@ -102,7 +85,14 @@ async function Dashboard() {
           </h2>
           <ul className="flex flex-col gap-3">
             {model.overdue.map((a) => (
-              <AssignmentItem key={a.id} a={a} when={`Due ${dayLabel(localDateOf(new Date(a.dueAt), timeZone), model.today)}`} />
+              <AssignmentItem
+                key={a.id}
+                assignment={a}
+                timeZone={timeZone}
+                when="day"
+                today={model.today}
+                toggleAction={toggleAssignmentAction}
+              />
             ))}
           </ul>
         </section>
@@ -122,7 +112,14 @@ async function Dashboard() {
               </li>
             ))}
             {d.assignments.map((a) => (
-              <AssignmentItem key={a.id} a={a} when={`Due ${timeLabelOf(new Date(a.dueAt), timeZone)}`} />
+              <AssignmentItem
+                key={a.id}
+                assignment={a}
+                timeZone={timeZone}
+                when="time"
+                today={model.today}
+                toggleAction={toggleAssignmentAction}
+              />
             ))}
           </ul>
         </section>

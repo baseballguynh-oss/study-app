@@ -43,6 +43,7 @@ test("Edit date points aria-controls at the revealed form and tracks aria-expand
   render(<CandidateCard candidate={candidate} {...bounds} prompt={PROMPT} confirmAction={ok} dismissAction={ok} />);
   const toggle = screen.getByRole("button", { name: "Edit date: Bio quiz" });
   expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(toggle).not.toHaveAttribute("aria-controls");
   await userEvent.click(toggle);
   expect(toggle).toHaveAttribute("aria-expanded", "true");
   const id = toggle.getAttribute("aria-controls");

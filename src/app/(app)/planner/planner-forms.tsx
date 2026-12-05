@@ -1,62 +1,18 @@
 "use client";
 
 import { useActionState, useRef, type ReactNode } from "react";
-import { useKeepOnError, type KeepFormAction } from "@/components/forms/use-keep-on-error";
+import { ErrorText } from "@/components/forms/error-text";
+import { shortLabel } from "@/components/forms/short-label";
+import { useKeepOnError } from "@/components/forms/use-keep-on-error";
+import { DoneCheckbox } from "@/components/planner/done-checkbox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-
-export type FormAction = KeepFormAction;
+import { INITIAL_FORM_STATE, type FormAction } from "@/lib/actions/form-state";
 
 export type TestItem = { id: string; title: string; testDate: string; courseLabel: string | null };
 export type AssignmentItem = { id: string; title: string; courseLabel: string | null; completed: boolean };
 
-const INITIAL = { error: null as string | null };
-const label40 = (title: string) => title.slice(0, 40);
-
-function ErrorText({ error }: { error: string | null }) {
-  return error ? (
-    <p role="alert" className="text-sm text-destructive">
-      {error}
-    </p>
-  ) : null;
-}
-
-/**
- * The done checkbox for an assignment, shared by the planner rows and the dashboard. Pending state uses
- * aria-disabled and ignores changes instead of the disabled attribute, because a disabled control drops focus.
- */
-export function DoneCheckbox({
-  assignmentId,
-  completed,
-  title,
-  action,
-}: {
-  assignmentId: string;
-  completed: boolean;
-  title: string;
-  action: FormAction;
-}) {
-  const [state, run, pending] = useActionState(action, INITIAL);
-  return (
-    <>
-      <form action={run} className="pt-1">
-        <input type="hidden" name="assignmentId" value={assignmentId} />
-        <input type="hidden" name="done" value={completed ? "false" : "true"} />
-        <input
-          type="checkbox"
-          checked={completed}
-          aria-disabled={pending}
-          aria-label={`Mark done: ${label40(title)}`}
-          onChange={(e) => {
-            if (!pending) e.currentTarget.form?.requestSubmit();
-          }}
-        />
-      </form>
-      <ErrorText error={state.error} />
-    </>
-  );
-}
 
 function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
   return (
@@ -175,8 +131,8 @@ export function TestRow({
   deleteAction: FormAction;
 }) {
   const { state: editState, onSubmit, isPending: saving } = useKeepOnError(editAction);
-  const [deleteState, runDelete, deleting] = useActionState(deleteAction, INITIAL);
-  const label = label40(test.title);
+  const [deleteState, runDelete, deleting] = useActionState(deleteAction, INITIAL_FORM_STATE);
+  const label = shortLabel(test.title);
   const course = test.courseLabel ?? "";
   return (
     <li className="flex flex-col gap-2 rounded-md border p-3">
@@ -233,8 +189,8 @@ export function AssignmentRow({
   deleteAction: FormAction;
 }) {
   const { state: editState, onSubmit, isPending: saving } = useKeepOnError(editAction);
-  const [deleteState, runDelete, deleting] = useActionState(deleteAction, INITIAL);
-  const label = label40(assignment.title);
+  const [deleteState, runDelete, deleting] = useActionState(deleteAction, INITIAL_FORM_STATE);
+  const label = shortLabel(assignment.title);
   const course = assignment.courseLabel ?? "";
   const doneClass = assignment.completed ? "text-muted-foreground line-through" : "";
   return (

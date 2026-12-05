@@ -1,34 +1,27 @@
 "use client";
 
-import { useActionState, useRef } from "react";
+import { useActionState, useId, useRef } from "react";
+import { ErrorText } from "@/components/forms/error-text";
+import { shortLabel } from "@/components/forms/short-label";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useKeepOnError } from "@/components/forms/use-keep-on-error";
 import type { Card, Deck } from "@/lib/study/types";
-import type { FormState } from "./actions";
+import { INITIAL_FORM_STATE, type FormAction } from "@/lib/actions/form-state";
 
-export type FormAction = (prev: FormState, formData: FormData) => Promise<FormState>;
 export type TestOption = { id: string; title: string };
 
-const INITIAL: FormState = { error: null };
 const textareaClass =
   "min-h-20 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
 const selectClass = "h-9 rounded-md border border-input bg-transparent px-3 text-sm";
 
-function ErrorText({ error }: { error: string | null }) {
-  return error ? (
-    <p role="alert" className="text-sm text-destructive">
-      {error}
-    </p>
-  ) : null;
-}
-
 function TestSelect({ tests, value }: { tests: TestOption[]; value: string | null }) {
+  const id = useId();
   return (
     <div className="flex flex-col gap-1.5">
-      <Label htmlFor="testId">Linked test</Label>
-      <select id="testId" name="testId" defaultValue={value ?? ""} className={selectClass}>
+      <Label htmlFor={id}>Linked test</Label>
+      <select id={id} name="testId" defaultValue={value ?? ""} className={selectClass}>
         <option value="">No test</option>
         {tests.map((t) => (
           <option key={t.id} value={t.id}>
@@ -59,6 +52,7 @@ export function NewDeckForm({ action, tests }: { action: FormAction; tests: Test
 
 export function DeckSettingsForm({ action, deck, tests }: { action: FormAction; deck: Deck; tests: TestOption[] }) {
   const { state, onSubmit, isPending: pending } = useKeepOnError(action);
+  const titleId = useId();
   return (
     // Keyed on the saved values: after a save the uncontrolled fields remount with the stored, trimmed text.
     <form
@@ -69,8 +63,8 @@ export function DeckSettingsForm({ action, deck, tests }: { action: FormAction; 
     >
       <input type="hidden" name="deckId" value={deck.id} />
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="title">Deck name</Label>
-        <Input id="title" name="title" defaultValue={deck.title} maxLength={100} />
+        <Label htmlFor={titleId}>Deck name</Label>
+        <Input id={titleId} name="title" defaultValue={deck.title} maxLength={100} />
       </div>
       <TestSelect tests={tests} value={deck.testId} />
       <ErrorText error={state.error} />
@@ -82,7 +76,7 @@ export function DeckSettingsForm({ action, deck, tests }: { action: FormAction; 
 }
 
 export function DeleteDeckForm({ action, deckId }: { action: FormAction; deckId: string }) {
-  const [state, run, pending] = useActionState(action, INITIAL);
+  const [state, run, pending] = useActionState(action, INITIAL_FORM_STATE);
   return (
     <form
       action={run}
@@ -142,8 +136,8 @@ export function CardRow({
   deleteAction: FormAction;
 }) {
   const { state: updateState, onSubmit: onUpdate, isPending: updating } = useKeepOnError(updateAction);
-  const [deleteState, runDelete, deleting] = useActionState(deleteAction, INITIAL);
-  const label = card.front.slice(0, 40);
+  const [deleteState, runDelete, deleting] = useActionState(deleteAction, INITIAL_FORM_STATE);
+  const label = shortLabel(card.front);
   return (
     <li className="flex flex-col gap-2 rounded-md border p-3">
       <p className="whitespace-pre-wrap text-sm font-medium">{card.front}</p>

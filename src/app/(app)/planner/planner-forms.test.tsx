@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { AddAssignmentForm, AddTestForm, AssignmentRow, DoneCheckbox, TestRow } from "./planner-forms";
+import { AddAssignmentForm, AddTestForm, AssignmentRow, TestRow } from "./planner-forms";
 
 const bounds = { min: "2026-12-04", max: "2027-12-04" };
 const failing = vi.fn(async () => ({ error: "That date has already passed." }));
@@ -91,43 +91,6 @@ test("an assignment row prefills date and time, and the checkbox is named after 
   expect(screen.getByRole("checkbox", { name: "Mark done: Essay" })).toBeChecked();
   expect(screen.getByRole("button", { name: "Delete assignment: Essay" })).toBeInTheDocument();
   expect(screen.getByText("Essay")).toHaveClass("line-through");
-});
-
-type A = (prev: { error: string | null }, fd: FormData) => Promise<{ error: string | null }>;
-
-test("the done checkbox submits done=true when not completed and done=false when completed, with the assignment id", async () => {
-  const toggle = vi.fn<A>(async () => ({ error: null }));
-  const { rerender } = render(<DoneCheckbox assignmentId="a1" completed={false} title="Essay" action={toggle} />);
-  await userEvent.click(screen.getByRole("checkbox", { name: "Mark done: Essay" }));
-  await vi.waitFor(() => expect(toggle).toHaveBeenCalledTimes(1));
-  expect(toggle.mock.calls[0][1].get("done")).toBe("true");
-  expect(toggle.mock.calls[0][1].get("assignmentId")).toBe("a1");
-
-  rerender(<DoneCheckbox assignmentId="a1" completed={true} title="Essay" action={toggle} />);
-  await userEvent.click(screen.getByRole("checkbox", { name: "Mark done: Essay" }));
-  await vi.waitFor(() => expect(toggle).toHaveBeenCalledTimes(2));
-  expect(toggle.mock.calls[1][1].get("done")).toBe("false");
-  expect(toggle.mock.calls[1][1].get("assignmentId")).toBe("a1");
-});
-
-test("while the toggle is pending the checkbox keeps focus, is aria-disabled and ignores further clicks", async () => {
-  let release: () => void = () => {};
-  const toggle = vi.fn<A>(
-    () =>
-      new Promise<{ error: string | null }>((resolve) => {
-        release = () => resolve({ error: null });
-      }),
-  );
-  render(<DoneCheckbox assignmentId="a1" completed={false} title="Essay" action={toggle} />);
-  const box = screen.getByRole("checkbox", { name: "Mark done: Essay" });
-  await userEvent.click(box);
-  await vi.waitFor(() => expect(box).toHaveAttribute("aria-disabled", "true"));
-  expect(box).not.toBeDisabled();
-  expect(box).toHaveFocus();
-  await userEvent.click(box);
-  expect(toggle).toHaveBeenCalledTimes(1);
-  release();
-  await vi.waitFor(() => expect(box).toHaveAttribute("aria-disabled", "false"));
 });
 
 test("a rejected test edit keeps the typed value and shows the alert", async () => {
