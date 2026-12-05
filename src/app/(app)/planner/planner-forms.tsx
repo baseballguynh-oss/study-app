@@ -22,6 +22,42 @@ function ErrorText({ error }: { error: string | null }) {
   ) : null;
 }
 
+/**
+ * The done checkbox for an assignment, shared by the planner rows and the dashboard. Pending state uses
+ * aria-disabled and ignores changes instead of the disabled attribute, because a disabled control drops focus.
+ */
+export function DoneCheckbox({
+  assignmentId,
+  completed,
+  title,
+  action,
+}: {
+  assignmentId: string;
+  completed: boolean;
+  title: string;
+  action: FormAction;
+}) {
+  const [state, run, pending] = useActionState(action, INITIAL);
+  return (
+    <>
+      <form action={run} className="pt-1">
+        <input type="hidden" name="assignmentId" value={assignmentId} />
+        <input type="hidden" name="done" value={completed ? "false" : "true"} />
+        <input
+          type="checkbox"
+          checked={completed}
+          aria-disabled={pending}
+          aria-label={`Mark done: ${label40(title)}`}
+          onChange={(e) => {
+            if (!pending) e.currentTarget.form?.requestSubmit();
+          }}
+        />
+      </form>
+      <ErrorText error={state.error} />
+    </>
+  );
+}
+
 function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
@@ -186,7 +222,6 @@ export function AssignmentRow({
   deleteAction: FormAction;
 }) {
   const { state: editState, onSubmit, isPending: saving } = useKeepOnError(editAction);
-  const [toggleState, runToggle, toggling] = useActionState(toggleAction, INITIAL);
   const [deleteState, runDelete, deleting] = useActionState(deleteAction, INITIAL);
   const label = label40(assignment.title);
   const course = assignment.courseLabel ?? "";
@@ -194,17 +229,7 @@ export function AssignmentRow({
   return (
     <li className="flex flex-col gap-2 rounded-md border p-3">
       <div className="flex items-start gap-3">
-        <form action={runToggle} className="pt-1">
-          <input type="hidden" name="assignmentId" value={assignment.id} />
-          <input type="hidden" name="done" value={assignment.completed ? "false" : "true"} />
-          <input
-            type="checkbox"
-            checked={assignment.completed}
-            disabled={toggling}
-            aria-label={`Mark done: ${label}`}
-            onChange={(e) => e.currentTarget.form?.requestSubmit()}
-          />
-        </form>
+        <DoneCheckbox assignmentId={assignment.id} completed={assignment.completed} title={assignment.title} action={toggleAction} />
         <div className="flex flex-1 flex-col gap-0.5">
           <span className={`font-medium ${doneClass}`}>{assignment.title}</span>
           <span className={`text-sm text-muted-foreground ${assignment.completed ? "line-through" : ""}`}>
@@ -213,7 +238,6 @@ export function AssignmentRow({
           </span>
         </div>
       </div>
-      <ErrorText error={toggleState.error} />
       <details>
         <summary className="cursor-pointer text-sm" aria-label={`Edit assignment: ${label}`}>
           Edit

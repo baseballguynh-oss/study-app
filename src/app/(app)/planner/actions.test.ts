@@ -34,8 +34,18 @@ vi.mock("@/lib/planner/server", () => ({
     return {};
   },
 }));
-vi.mock("@/lib/supabase/server", () => ({ createSupabaseServerClient: async () => ({}) }));
-vi.mock("@/lib/profile/student-time-zone", () => ({ getStudentTimeZone: async () => "America/New_York" }));
+vi.mock("@/lib/supabase/server", () => ({
+  createSupabaseServerClient: async () => {
+    calls.push("supabase");
+    return {};
+  },
+}));
+vi.mock("@/lib/profile/student-time-zone", () => ({
+  getStudentTimeZone: async () => {
+    calls.push("timeZone");
+    return "America/New_York";
+  },
+}));
 const revalidatePath = vi.fn();
 vi.mock("next/cache", () => ({ revalidatePath: (...a: unknown[]) => revalidatePath(...a) }));
 
@@ -73,6 +83,7 @@ const testActions = new Set(["addTest", "editTest", "deleteTest", "confirmTest",
 let errorLog: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   calls.length = 0;
+  requireStudent.mockClear();
   revalidatePath.mockReset();
   for (const fn of Object.values(service)) fn.mockReset();
   errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -82,6 +93,22 @@ test.each(actions)("%s calls requireStudent before touching the repo", async (_n
   service[svc].mockResolvedValue({ ok: true, value: {} });
   await action({ error: null }, form({ done: "true" }));
   expect(calls[0]).toBe("requireStudent");
+  // Every later dependency (repo, Supabase client, time zone) runs only after the gate.
+  for (const c of calls.slice(1)) expect(c).not.toBe("requireStudent");
+  expect(calls.indexOf("requireStudent")).toBeLessThan(
+    Math.min(...["repo", "supabase", "timeZone"].map((c) => (calls.includes(c) ? calls.indexOf(c) : Infinity))),
+  );
+});
+
+test.each(actions)("%s makes no service, repo, client or time-zone calls when requireStudent rejects", async (_n, action) => {
+  requireStudent.mockImplementationOnce(async () => {
+    calls.push("requireStudent");
+    throw new Error("NEXT_REDIRECT");
+  });
+  await expect(action({ error: null }, form({ done: "true" }))).rejects.toThrow("NEXT_REDIRECT");
+  expect(calls).toEqual(["requireStudent"]);
+  for (const fn of Object.values(service)) expect(fn).not.toHaveBeenCalled();
+  expect(revalidatePath).not.toHaveBeenCalled();
 });
 
 test.each(actions)("%s ignores a user id from form data", async (_n, action, svc) => {
