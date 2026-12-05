@@ -15,6 +15,8 @@ export type Assignment = {
   courseLabel: string | null;
   completedAt: string | null;
   source: "manual" | "classroom";
+  /** The Google Classroom link of a synced assignment; null for manual ones. */
+  link: string | null;
 };
 
 export type TestInput = { title: string; testDate: string; courseLabel: string | null };
@@ -33,6 +35,7 @@ export interface PlannerRepo {
     status: "confirmed" | "dismissed",
     testDate?: string,
   ): Promise<PlannerTest | null>;
+  /** Deletes a manual test; a detected one is not deletable, so it reads false (dismiss it instead). */
   deleteTest(userId: string, id: string): Promise<boolean>;
   /**
    * By dueAt. Returns assignments due on or after dueFrom; with includeIncompleteBefore, also every incomplete one,
@@ -42,5 +45,10 @@ export interface PlannerRepo {
   createAssignment(userId: string, input: AssignmentInput): Promise<Assignment>;
   updateAssignment(userId: string, id: string, input: AssignmentInput): Promise<Assignment | null>;
   setAssignmentCompleted(userId: string, id: string, completedAt: string | null): Promise<Assignment | null>;
+  /** One assignment, hidden or not (so its source can be checked before an edit). */
+  getAssignment(userId: string, id: string): Promise<Assignment | null>;
+  /** Hides a synced assignment (sets hidden_at). Hidden rows no longer list. False when the row is not the student's. */
+  hideAssignment(userId: string, id: string): Promise<boolean>;
+  /** Deletes a manual assignment; a synced one is not deletable, so it reads false (hide it instead). */
   deleteAssignment(userId: string, id: string): Promise<boolean>;
 }

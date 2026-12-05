@@ -99,6 +99,7 @@ test("every message matches the spec", () => {
     INVALID_TIME: "Pick a real time.",
     COURSE_TOO_LONG: "Course names can be up to 80 characters.",
     NOT_FOUND: "That item no longer exists.",
+    READ_ONLY: "This assignment comes from Google Classroom, so its title and due date can't be changed here.",
     UNEXPECTED: "Something went wrong. Please try again.",
   });
 });

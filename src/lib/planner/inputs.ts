@@ -13,6 +13,7 @@ export type PlannerErrorCode =
   | "INVALID_TIME"
   | "COURSE_TOO_LONG"
   | "NOT_FOUND"
+  | "READ_ONLY"
   | "UNEXPECTED";
 
 export const PLANNER_MESSAGES: Record<PlannerErrorCode, string> = {
@@ -23,6 +24,7 @@ export const PLANNER_MESSAGES: Record<PlannerErrorCode, string> = {
   DATE_TOO_FAR: "Pick a date within the next year.",
   INVALID_TIME: "Pick a real time.",
   COURSE_TOO_LONG: "Course names can be up to 80 characters.",
+  READ_ONLY: "This assignment comes from Google Classroom, so its title and due date can't be changed here.",
   ...COMMON_MESSAGES,
 };
 

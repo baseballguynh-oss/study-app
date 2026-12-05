@@ -68,8 +68,20 @@ export async function dismissTest(
   return found(await repo.setTestStatus(userId, id, "dismissed"));
 }
 
-export async function deleteTest(repo: PlannerRepo, userId: string, id: string): Promise<Result<true, "NOT_FOUND">> {
-  return (await repo.deleteTest(userId, id)) ? { ok: true, value: true } : { ok: false, error: "NOT_FOUND" };
+/** Manual tests are deleted; a detected one is dismissed instead (the database does not let a student delete it). */
+export async function removeTest(
+  repo: PlannerRepo,
+  userId: string,
+  id: string,
+): Promise<Result<"deleted" | "dismissed", "NOT_FOUND">> {
+  const t = await repo.getTest(userId, id);
+  if (!t) return { ok: false, error: "NOT_FOUND" };
+  if (t.source === "detected") {
+    return (await repo.setTestStatus(userId, id, "dismissed"))
+      ? { ok: true, value: "dismissed" }
+      : { ok: false, error: "NOT_FOUND" };
+  }
+  return (await repo.deleteTest(userId, id)) ? { ok: true, value: "deleted" } : { ok: false, error: "NOT_FOUND" };
 }
 
 export async function addAssignment(
@@ -89,9 +101,12 @@ export async function editAssignment(
   id: string,
   raw: RawAssignment,
   ctx: PlannerContext,
-): Promise<Result<Assignment, AssignmentValidationError | "NOT_FOUND">> {
+): Promise<Result<Assignment, AssignmentValidationError | "NOT_FOUND" | "READ_ONLY">> {
   const v = validateAssignment(raw, resolveTimeZone(ctx.timeZone));
   if (!v.ok) return v;
+  const current = await repo.getAssignment(userId, id);
+  if (!current) return { ok: false, error: "NOT_FOUND" };
+  if (current.source === "classroom") return { ok: false, error: "READ_ONLY" };
   return found(await repo.updateAssignment(userId, id, v.value));
 }
 
@@ -105,10 +120,16 @@ export async function setAssignmentDone(
   return found(await repo.setAssignmentCompleted(userId, id, done ? ctx.now.toISOString() : null));
 }
 
-export async function deleteAssignment(
+/** Manual assignments are deleted; a Classroom one is hidden instead (the database does not let a student delete it). */
+export async function removeAssignment(
   repo: PlannerRepo,
   userId: string,
   id: string,
-): Promise<Result<true, "NOT_FOUND">> {
-  return (await repo.deleteAssignment(userId, id)) ? { ok: true, value: true } : { ok: false, error: "NOT_FOUND" };
+): Promise<Result<"deleted" | "hidden", "NOT_FOUND">> {
+  const a = await repo.getAssignment(userId, id);
+  if (!a) return { ok: false, error: "NOT_FOUND" };
+  if (a.source === "classroom") {
+    return (await repo.hideAssignment(userId, id)) ? { ok: true, value: "hidden" } : { ok: false, error: "NOT_FOUND" };
+  }
+  return (await repo.deleteAssignment(userId, id)) ? { ok: true, value: "deleted" } : { ok: false, error: "NOT_FOUND" };
 }

@@ -10,6 +10,7 @@ const a: Assignment = {
   courseLabel: "English",
   completedAt: null,
   source: "manual",
+  link: null,
 };
 const toggle = vi.fn(async () => ({ error: null }));
 

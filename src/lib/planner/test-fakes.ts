@@ -2,7 +2,7 @@ import { isUuid } from "@/lib/ids";
 import type { Assignment, PlannerRepo, PlannerTest } from "./types";
 
 type FakeTest = PlannerTest & { userId: string };
-type FakeAssignment = Assignment & { userId: string };
+type FakeAssignment = Assignment & { userId: string; hiddenAt?: string | null };
 export type FakePlannerState = { tests: FakeTest[]; assignments: FakeAssignment[] };
 
 function strip<T extends { userId: string }>(row: T): Omit<T, "userId"> {
@@ -10,6 +10,10 @@ function strip<T extends { userId: string }>(row: T): Omit<T, "userId"> {
   void userId;
   return rest;
 }
+const stripAssignment = ({ hiddenAt, ...rest }: FakeAssignment): Assignment => {
+  void hiddenAt;
+  return strip(rest as Assignment & { userId: string });
+};
 
 /**
  * In-memory PlannerRepo that enforces ownership the way RLS does, including the tests update policy: an update
@@ -24,7 +28,7 @@ export function fakePlannerRepo(seed: Partial<FakePlannerState> = {}): { repo: P
   const assignmentOf = (userId: string, id: string) =>
     isUuid(id) ? state.assignments.find((a) => a.id === id && a.userId === userId) : undefined;
   const pubTest = (t: FakeTest): PlannerTest => ({ ...strip(t) });
-  const pubAssignment = (a: FakeAssignment): Assignment => ({ ...strip(a) });
+  const pubAssignment = (a: FakeAssignment): Assignment => stripAssignment(a);
 
   const repo: PlannerRepo = {
     async listTests(userId, { fromDate, statuses }) {
@@ -63,7 +67,8 @@ export function fakePlannerRepo(seed: Partial<FakePlannerState> = {}): { repo: P
       return pubTest(t);
     },
     async deleteTest(userId, id) {
-      if (!testOf(userId, id)) return false;
+      const t = testOf(userId, id);
+      if (!t || t.source !== "manual") return false; // the database only lets a student delete manual rows
       state.tests = state.tests.filter((t) => t.id !== id);
       return true;
     },
@@ -71,13 +76,15 @@ export function fakePlannerRepo(seed: Partial<FakePlannerState> = {}): { repo: P
       return state.assignments
         .filter(
           (a) =>
-            a.userId === userId && (a.dueAt >= dueFrom || (includeIncompleteBefore === true && a.completedAt === null)),
+            a.userId === userId &&
+            !a.hiddenAt &&
+            (a.dueAt >= dueFrom || (includeIncompleteBefore === true && a.completedAt === null)),
         )
         .sort((a, b) => a.dueAt.localeCompare(b.dueAt) || a.id.localeCompare(b.id))
         .map(pubAssignment);
     },
     async createAssignment(userId, input) {
-      const a: FakeAssignment = { id: nextId(), userId, ...input, completedAt: null, source: "manual" };
+      const a: FakeAssignment = { id: nextId(), userId, ...input, completedAt: null, source: "manual", link: null };
       state.assignments.push(a);
       return pubAssignment(a);
     },
@@ -93,8 +100,19 @@ export function fakePlannerRepo(seed: Partial<FakePlannerState> = {}): { repo: P
       a.completedAt = completedAt;
       return pubAssignment(a);
     },
+    async getAssignment(userId, id) {
+      const a = assignmentOf(userId, id);
+      return a ? pubAssignment(a) : null;
+    },
+    async hideAssignment(userId, id) {
+      const a = assignmentOf(userId, id);
+      if (!a) return false;
+      a.hiddenAt = new Date().toISOString();
+      return true;
+    },
     async deleteAssignment(userId, id) {
-      if (!assignmentOf(userId, id)) return false;
+      const a = assignmentOf(userId, id);
+      if (!a || a.source !== "manual") return false; // the database only lets a student delete manual rows
       state.assignments = state.assignments.filter((a) => a.id !== id);
       return true;
     },

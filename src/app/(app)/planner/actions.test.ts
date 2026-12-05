@@ -4,13 +4,13 @@ const calls: string[] = [];
 const service = {
   addTest: vi.fn(),
   editTest: vi.fn(),
-  deleteTest: vi.fn(),
+  removeTest: vi.fn(),
   confirmTest: vi.fn(),
   dismissTest: vi.fn(),
   addAssignment: vi.fn(),
   editAssignment: vi.fn(),
   setAssignmentDone: vi.fn(),
-  deleteAssignment: vi.fn(),
+  removeAssignment: vi.fn(),
 };
 const requireStudent = vi.fn(async () => {
   calls.push("requireStudent");
@@ -20,13 +20,13 @@ vi.mock("@/lib/auth/page-access", () => ({ requireStudent: () => requireStudent(
 vi.mock("@/lib/planner/service", () => ({
   addTest: (...a: unknown[]) => service.addTest(...a),
   editTest: (...a: unknown[]) => service.editTest(...a),
-  deleteTest: (...a: unknown[]) => service.deleteTest(...a),
+  removeTest: (...a: unknown[]) => service.removeTest(...a),
   confirmTest: (...a: unknown[]) => service.confirmTest(...a),
   dismissTest: (...a: unknown[]) => service.dismissTest(...a),
   addAssignment: (...a: unknown[]) => service.addAssignment(...a),
   editAssignment: (...a: unknown[]) => service.editAssignment(...a),
   setAssignmentDone: (...a: unknown[]) => service.setAssignmentDone(...a),
-  deleteAssignment: (...a: unknown[]) => service.deleteAssignment(...a),
+  removeAssignment: (...a: unknown[]) => service.removeAssignment(...a),
 }));
 vi.mock("@/lib/planner/server", () => ({
   getPlannerRepo: async () => {
@@ -70,15 +70,15 @@ const GENERIC = "Something went wrong. Please try again.";
 const actions = [
   ["addTestAction", addTestAction, "addTest"],
   ["editTestAction", editTestAction, "editTest"],
-  ["deleteTestAction", deleteTestAction, "deleteTest"],
+  ["deleteTestAction", deleteTestAction, "removeTest"],
   ["confirmTestAction", confirmTestAction, "confirmTest"],
   ["dismissTestAction", dismissTestAction, "dismissTest"],
   ["addAssignmentAction", addAssignmentAction, "addAssignment"],
   ["editAssignmentAction", editAssignmentAction, "editAssignment"],
   ["toggleAssignmentAction", toggleAssignmentAction, "setAssignmentDone"],
-  ["deleteAssignmentAction", deleteAssignmentAction, "deleteAssignment"],
+  ["deleteAssignmentAction", deleteAssignmentAction, "removeAssignment"],
 ] as const;
-const testActions = new Set(["addTest", "editTest", "deleteTest", "confirmTest", "dismissTest"]);
+const testActions = new Set(["addTest", "editTest", "removeTest", "confirmTest", "dismissTest"]);
 
 let errorLog: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {

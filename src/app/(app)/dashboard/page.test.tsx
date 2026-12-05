@@ -45,6 +45,7 @@ const asg = (o: Partial<Assignment> & { id: string }): Assignment => ({
   courseLabel: null,
   completedAt: null,
   source: "manual",
+  link: null,
   ...o,
 });
 
