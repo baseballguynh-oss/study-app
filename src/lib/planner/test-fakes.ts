@@ -67,9 +67,12 @@ export function fakePlannerRepo(seed: Partial<FakePlannerState> = {}): { repo: P
       state.tests = state.tests.filter((t) => t.id !== id);
       return true;
     },
-    async listAssignments(userId, { dueFrom }) {
+    async listAssignments(userId, { dueFrom, includeIncompleteBefore }) {
       return state.assignments
-        .filter((a) => a.userId === userId && a.dueAt >= dueFrom)
+        .filter(
+          (a) =>
+            a.userId === userId && (a.dueAt >= dueFrom || (includeIncompleteBefore === true && a.completedAt === null)),
+        )
         .sort((a, b) => a.dueAt.localeCompare(b.dueAt) || a.id.localeCompare(b.id))
         .map(pubAssignment);
     },

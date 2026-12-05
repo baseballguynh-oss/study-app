@@ -140,12 +140,13 @@ export function supabasePlannerRepo(userClient: SupabaseClient): PlannerRepo {
       check(error, "deleteTest");
       return (data?.length ?? 0) > 0;
     },
-    async listAssignments(userId, { dueFrom }) {
-      const { data, error } = await userClient
-        .from("assignments")
-        .select(ASSIGNMENT_COLUMNS)
-        .eq("user_id", userId)
-        .gte("due_at", dueFrom)
+    async listAssignments(userId, { dueFrom, includeIncompleteBefore }) {
+      // Normalized (and a non-date throws) before it goes anywhere near a PostgREST filter string.
+      const from = iso(dueFrom);
+      const base = userClient.from("assignments").select(ASSIGNMENT_COLUMNS).eq("user_id", userId);
+      const { data, error } = await (includeIncompleteBefore
+        ? base.or(`due_at.gte.${from},completed_at.is.null`)
+        : base.gte("due_at", from))
         .order("due_at", { ascending: true })
         .order("id", { ascending: true });
       check(error, "listAssignments");

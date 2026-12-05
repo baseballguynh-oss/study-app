@@ -34,7 +34,11 @@ export interface PlannerRepo {
     testDate?: string,
   ): Promise<PlannerTest | null>;
   deleteTest(userId: string, id: string): Promise<boolean>;
-  listAssignments(userId: string, opts: { dueFrom: string }): Promise<Assignment[]>; // dueAt >= dueFrom, by dueAt
+  /**
+   * By dueAt. Returns assignments due on or after dueFrom; with includeIncompleteBefore, also every incomplete one,
+   * whatever its age, so old unfinished work never silently disappears.
+   */
+  listAssignments(userId: string, opts: { dueFrom: string; includeIncompleteBefore?: boolean }): Promise<Assignment[]>;
   createAssignment(userId: string, input: AssignmentInput): Promise<Assignment>;
   updateAssignment(userId: string, id: string, input: AssignmentInput): Promise<Assignment | null>;
   setAssignmentCompleted(userId: string, id: string, completedAt: string | null): Promise<Assignment | null>;

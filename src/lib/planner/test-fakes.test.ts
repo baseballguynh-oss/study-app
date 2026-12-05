@@ -1,0 +1,35 @@
+import { expect, test } from "vitest";
+import { fakePlannerRepo } from "./test-fakes";
+import type { Assignment } from "./types";
+
+const U = "u1";
+const asg = (o: Partial<Assignment> & { id: string; userId?: string }) => ({
+  userId: U,
+  title: "Essay",
+  dueAt: "2026-10-05T20:00:00.000Z", // about 60 days before Dec 4
+  courseLabel: null,
+  completedAt: null,
+  source: "manual" as const,
+  ...o,
+});
+const DUE_FROM = "2026-11-04T07:30:00.000Z";
+
+test("listAssignments by default returns only assignments due on or after dueFrom", async () => {
+  const { repo } = fakePlannerRepo({
+    assignments: [asg({ id: "old" }), asg({ id: "new", dueAt: "2026-11-10T20:00:00.000Z" })],
+  });
+  expect((await repo.listAssignments(U, { dueFrom: DUE_FROM })).map((a) => a.id)).toEqual(["new"]);
+});
+
+test("includeIncompleteBefore keeps old incomplete assignments and still drops old completed ones", async () => {
+  const { repo } = fakePlannerRepo({
+    assignments: [
+      asg({ id: "old-open" }),
+      asg({ id: "old-done", completedAt: "2026-10-05T21:00:00.000Z" }),
+      asg({ id: "new-done", dueAt: "2026-11-10T20:00:00.000Z", completedAt: "2026-11-10T21:00:00.000Z" }),
+      asg({ id: "other-user", userId: "u2" }),
+    ],
+  });
+  const got = await repo.listAssignments(U, { dueFrom: DUE_FROM, includeIncompleteBefore: true });
+  expect(got.map((a) => a.id)).toEqual(["old-open", "new-done"]);
+});

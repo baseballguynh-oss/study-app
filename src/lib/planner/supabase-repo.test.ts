@@ -49,3 +49,35 @@ test("an unexpected database error is thrown with its Postgres code attached", a
     .catch((e: unknown) => e);
   expect((err as { code?: string }).code).toBe("XX000");
 });
+
+test("listAssignments filters by user and dueFrom; includeIncompleteBefore adds an or() for incomplete rows", async () => {
+  const calls: [string, ...unknown[]][] = [];
+  const recorder = {
+    from: (table: string) => {
+      calls.push(["from", table]);
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "gte", "or", "order"]) {
+        q[m] = (...args: unknown[]) => (calls.push([m, ...args]), q);
+      }
+      q.then = (resolve: (v: unknown) => void) => resolve({ data: [], error: null });
+      return q;
+    },
+  } as unknown as SupabaseClient;
+  const r = supabasePlannerRepo(recorder);
+
+  await r.listAssignments(U, { dueFrom: "2026-11-04T07:30:00.000Z" });
+  expect(calls.filter(([m]) => m === "eq")).toEqual([["eq", "user_id", U]]);
+  expect(calls.filter(([m]) => m === "gte")).toEqual([["gte", "due_at", "2026-11-04T07:30:00.000Z"]]);
+  expect(calls.some(([m]) => m === "or")).toBe(false);
+
+  calls.length = 0;
+  await r.listAssignments(U, { dueFrom: "2026-11-04T07:30:00.000Z", includeIncompleteBefore: true });
+  expect(calls.filter(([m]) => m === "eq")).toEqual([["eq", "user_id", U]]);
+  expect(calls.filter(([m]) => m === "or")).toEqual([["or", "due_at.gte.2026-11-04T07:30:00.000Z,completed_at.is.null"]]);
+  expect(calls.some(([m]) => m === "gte")).toBe(false);
+});
+
+test("listAssignments rejects a dueFrom that is not a date, before any query", async () => {
+  const r = supabasePlannerRepo(trap);
+  await expect(r.listAssignments(U, { dueFrom: "nonsense", includeIncompleteBefore: true })).rejects.toThrow(RangeError);
+});

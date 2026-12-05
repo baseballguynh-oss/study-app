@@ -107,6 +107,21 @@ describe("buildDashboard", () => {
   });
 });
 
+test("an incomplete assignment 60 days past due is overdue; a completed one is not shown", () => {
+  const model = buildDashboard({
+    tests: [],
+    assignments: [
+      asg({ id: "old", dueAt: "2026-10-05T20:00:00Z" }),
+      asg({ id: "old-done", dueAt: "2026-10-05T20:00:00Z", completedAt: "2026-10-05T21:00:00Z" }),
+    ],
+    decks: [],
+    timeZone: LA,
+    now: NOW,
+  });
+  expect(model.overdue.map((a) => a.id)).toEqual(["old"]);
+  expect(model.days).toEqual([]);
+});
+
 describe("candidatePrompt", () => {
   const prompt = (testDate: string) => candidatePrompt(test_({ id: "x", testDate }), "2026-12-04");
   test("within 6 days uses the weekday", () => {
@@ -115,6 +130,14 @@ describe("candidatePrompt", () => {
   test("today and tomorrow", () => {
     expect(prompt("2026-12-04")).toBe("Looks like you have a Bio quiz today — right?");
     expect(prompt("2026-12-05")).toBe("Looks like you have a Bio quiz tomorrow — right?");
+  });
+  test("uses an before a vowel letter, case-insensitively, and a otherwise", () => {
+    const titled = (title: string) => candidatePrompt(test_({ id: "x", title, testDate: "2026-12-10" }), "2026-12-04");
+    expect(titled("Algebra exam")).toBe("Looks like you have an Algebra exam Thursday — right?");
+    expect(titled("english quiz")).toContain("have an english quiz");
+    expect(titled("Unit test")).toContain("have an Unit test");
+    expect(titled("Chem test")).toContain("have a Chem test");
+    expect(titled("3rd quiz")).toContain("have a 3rd quiz");
   });
   test("further out uses the month and day", () => {
     expect(prompt("2026-12-11")).toBe("Looks like you have a Bio quiz on Dec 11 — right?");

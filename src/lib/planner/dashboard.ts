@@ -69,5 +69,6 @@ export function candidatePrompt(test: PlannerTest, today: string): string {
         ? fmt({ weekday: "long" })
         : `on ${fmt({ month: "short", day: "numeric" })}`;
   }
-  return `Looks like you have a ${test.title} ${when} — right?`;
+  const article = /^[aeiou]/i.test(test.title) ? "an" : "a";
+  return `Looks like you have ${article} ${test.title} ${when} — right?`;
 }
