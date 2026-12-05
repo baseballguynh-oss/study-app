@@ -20,16 +20,23 @@ function ErrorText({ error }: { error: string | null }) {
 export function CandidateCard({
   candidate,
   prompt,
+  min,
+  max,
   confirmAction,
   dismissAction,
 }: {
   candidate: { id: string; title: string; testDate: string };
   prompt: string;
+  /** Earliest and latest pickable test dates (yyyy-mm-dd, student's today and a year out). */
+  min: string;
+  max: string;
   confirmAction: KeepFormAction;
   dismissAction: KeepFormAction;
 }) {
   const promptId = useId();
   const dateId = useId();
+  const formId = useId();
+  const label = candidate.title.slice(0, 40);
   const [editing, setEditing] = useState(false);
   const [confirmState, runConfirm, confirming] = useActionState(confirmAction, INITIAL);
   const [dismissState, runDismiss, dismissing] = useActionState(dismissAction, INITIAL);
@@ -43,25 +50,41 @@ export function CandidateCard({
       <div className="flex flex-wrap gap-2">
         <form action={runConfirm}>
           <input type="hidden" name="testId" value={candidate.id} />
-          <Button type="submit" disabled={confirming}>
+          <Button type="submit" disabled={confirming} aria-label={`Confirm: ${label}`}>
             Confirm
           </Button>
         </form>
-        <Button type="button" variant="outline" aria-expanded={editing} onClick={() => setEditing((v) => !v)}>
+        <Button
+          type="button"
+          variant="outline"
+          aria-label={`Edit date: ${label}`}
+          aria-expanded={editing}
+          aria-controls={formId}
+          onClick={() => setEditing((v) => !v)}
+        >
           Edit date
         </Button>
         <form action={runDismiss}>
           <input type="hidden" name="testId" value={candidate.id} />
-          <Button type="submit" variant="outline" disabled={dismissing}>
+          <Button type="submit" variant="outline" disabled={dismissing} aria-label={`Dismiss: ${label}`}>
             Dismiss
           </Button>
         </form>
       </div>
       {editing ? (
-        <form method="post" onSubmit={onSubmit} className="flex flex-col gap-2">
+        <form id={formId} method="post" onSubmit={onSubmit} className="flex flex-col gap-2">
           <input type="hidden" name="testId" value={candidate.id} />
+          <input type="hidden" name="mode" value="edit" />
           <Label htmlFor={dateId}>Test date</Label>
-          <Input id={dateId} name="testDate" type="date" defaultValue={candidate.testDate} />
+          <Input
+            id={dateId}
+            name="testDate"
+            type="date"
+            required
+            min={min}
+            max={max}
+            defaultValue={candidate.testDate}
+          />
           <ErrorText error={saveState.error} />
           <Button type="submit" disabled={saving}>
             Save and confirm

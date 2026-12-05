@@ -83,10 +83,14 @@ export async function deleteTestAction(_prev: FormState, formData: FormData): Pr
   return run("deleteTest", true, async () => service.deleteTest(await getPlannerRepo(), userId, text(formData, "testId")));
 }
 
-/** A blank or missing testDate means "confirm as is". */
+/**
+ * Plain Confirm sends only testId, and a blank or missing testDate means "confirm as is". The edit form also sends
+ * mode=edit, where a blank date (a cleared or half-typed date input) is INVALID_DATE, never a silent confirm.
+ */
 export async function confirmTestAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const userId = await requireStudent();
   const testDate = text(formData, "testDate").trim();
+  if (text(formData, "mode") === "edit" && testDate === "") return fail("INVALID_DATE");
   return run("confirmTest", true, async () =>
     service.confirmTest(
       await getPlannerRepo(),

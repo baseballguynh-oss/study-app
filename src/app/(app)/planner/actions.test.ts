@@ -170,6 +170,27 @@ test("confirm treats a blank or missing date as confirm as is, and passes a give
   expect(service.confirmTest.mock.calls.map((c) => c[3])).toEqual([null, null, "2026-12-10"]);
 });
 
+test("confirm in edit mode with a blank or missing date is INVALID_DATE and makes no service call", async () => {
+  const variants: Record<string, string>[] = [
+    { testId: "t1", mode: "edit", testDate: "" },
+    { testId: "t1", mode: "edit", testDate: "   " },
+    { testId: "t1", mode: "edit" },
+  ];
+  for (const fields of variants) {
+    expect(await confirmTestAction({ error: null }, form(fields))).toEqual({ error: "Pick a real date." });
+  }
+  expect(calls[0]).toBe("requireStudent");
+  expect(calls).not.toContain("repo");
+  expect(service.confirmTest).not.toHaveBeenCalled();
+  expect(revalidatePath).not.toHaveBeenCalled();
+});
+
+test("confirm in edit mode passes a given date through", async () => {
+  service.confirmTest.mockResolvedValue({ ok: true, value: {} });
+  await confirmTestAction({ error: null }, form({ testId: "t1", mode: "edit", testDate: "2026-12-10" }));
+  expect(service.confirmTest.mock.calls[0][3]).toBe("2026-12-10");
+});
+
 test("the service gets the student's zone and the request time", async () => {
   service.addAssignment.mockResolvedValue({ ok: true, value: {} });
   await addAssignmentAction({ error: null }, form({ title: "Essay", dueDate: "2026-12-10", dueTime: "", courseLabel: "" }));

@@ -11,13 +11,9 @@ const listAssignments = vi.fn();
 const listDecks = vi.fn();
 vi.mock("@/lib/planner/server", () => ({ getPlannerRepo: async () => ({ listTests, listAssignments }) }));
 vi.mock("@/lib/study/server", () => ({ getStudyRepo: async () => ({ listDecks }) }));
-vi.mock("@/lib/profile/student-time-zone", () => ({ getStudentTimeZone: async () => "America/Los_Angeles" }));
-const maybeSingle = vi.fn();
-vi.mock("@/lib/supabase/server", () => ({
-  createSupabaseServerClient: async () => ({
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle }) }) }),
-  }),
-}));
+const getStudentProfile = vi.fn();
+vi.mock("@/lib/profile/student-profile", () => ({ getStudentProfile: (...a: unknown[]) => getStudentProfile(...a) }));
+vi.mock("@/lib/supabase/server", () => ({ createSupabaseServerClient: async () => ({ client: true }) }));
 vi.mock("../planner/actions", () => ({
   confirmTestAction: vi.fn(),
   dismissTestAction: vi.fn(),
@@ -31,7 +27,7 @@ beforeEach(() => {
   listTests.mockReset().mockResolvedValue([]);
   listAssignments.mockReset().mockResolvedValue([]);
   listDecks.mockReset().mockResolvedValue([]);
-  maybeSingle.mockReset().mockResolvedValue({ data: { display_name: "Sam" } });
+  getStudentProfile.mockReset().mockResolvedValue({ displayName: "Sam", timeZone: "America/Los_Angeles" });
 });
 
 const test_ = (o: Partial<PlannerTest> & { id: string }): PlannerTest => ({
@@ -93,16 +89,27 @@ test("with nothing at all it shows the welcome line and the empty state with a p
   await renderPage();
   expect(await screen.findByText("Nothing due yet. Add a test or assignment to see it here.")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Welcome, Sam" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: /planner|add a test/i })).toHaveAttribute("href", "/planner");
+  expect(screen.getByRole("link", { name: "Go to Tests & assignments" })).toHaveAttribute("href", "/planner");
   expect(requireStudent).toHaveBeenCalled();
   expect(screen.queryByRole("heading", { name: "Overdue" })).not.toBeInTheDocument();
 });
 
-test("reads are scoped by the session user and start a day before today, with a 30 day assignment window", async () => {
+test("the profile is read once, for the signed-in student, and a missing name reads as friend", async () => {
+  getStudentProfile.mockResolvedValue({ displayName: null, timeZone: "America/Los_Angeles" });
+  await renderPage();
+  expect(await screen.findByRole("heading", { name: "Welcome, friend" })).toBeInTheDocument();
+  expect(getStudentProfile).toHaveBeenCalledTimes(1);
+  expect(getStudentProfile).toHaveBeenCalledWith({ client: true }, "user-1");
+});
+
+test("reads are scoped by the session user and start a day before today, with a 30 day assignment window that keeps older incomplete work", async () => {
   await renderPage();
   await screen.findByText(/Nothing due yet/);
   expect(listTests).toHaveBeenCalledWith("user-1", { fromDate: "2026-12-02", statuses: ["candidate", "confirmed"] });
-  expect(listAssignments).toHaveBeenCalledWith("user-1", { dueFrom: "2026-11-04T07:30:00.000Z" });
+  expect(listAssignments).toHaveBeenCalledWith("user-1", {
+    dueFrom: "2026-11-04T07:30:00.000Z",
+    includeIncompleteBefore: true,
+  });
   expect(listDecks).toHaveBeenCalledWith("user-1", new Date("2026-12-04T07:30:00Z"));
 });
 

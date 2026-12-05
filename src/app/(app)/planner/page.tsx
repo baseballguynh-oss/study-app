@@ -3,7 +3,7 @@ import { requireStudent } from "@/lib/auth/page-access";
 import { getPlannerRepo } from "@/lib/planner/server";
 import { getStudentTimeZone } from "@/lib/profile/student-time-zone";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { dayLabel, localDateOf, localTimeOf, timeLabelOf } from "@/lib/time/local";
+import { addDays, dayLabel, localDateOf, localTimeOf, timeLabelOf } from "@/lib/time/local";
 import {
   addAssignmentAction,
   addTestAction,
@@ -34,10 +34,11 @@ async function Planner() {
   ]);
   const now = new Date();
   const today = localDateOf(now, timeZone);
+  const dateBounds = { min: today, max: addDays(today, 365) };
   const dueFrom = new Date(now.getTime() - 30 * 86_400_000).toISOString();
   const [tests, assignments] = await Promise.all([
     repo.listTests(userId, { fromDate: today, statuses: ["confirmed"] }),
-    repo.listAssignments(userId, { dueFrom }),
+    repo.listAssignments(userId, { dueFrom, includeIncompleteBefore: true }),
   ]);
 
   return (
@@ -53,6 +54,7 @@ async function Planner() {
             {tests.map((t) => (
               <TestRow
                 key={t.id}
+                {...dateBounds}
                 test={{ id: t.id, title: t.title, testDate: t.testDate, courseLabel: t.courseLabel }}
                 dayText={dayLabel(t.testDate, today)}
                 editAction={editTestAction}
@@ -62,7 +64,7 @@ async function Planner() {
           </ul>
         )}
         <h3 className="font-medium">Add a test</h3>
-        <AddTestForm action={addTestAction} />
+        <AddTestForm action={addTestAction} {...dateBounds} />
       </section>
 
       <section aria-labelledby="assignments-heading" className="flex flex-col gap-3">

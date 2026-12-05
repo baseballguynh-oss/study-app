@@ -3,15 +3,36 @@ import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { AddAssignmentForm, AddTestForm, AssignmentRow, DoneCheckbox, TestRow } from "./planner-forms";
 
+const bounds = { min: "2026-12-04", max: "2027-12-04" };
 const failing = vi.fn(async () => ({ error: "That date has already passed." }));
 const ok = vi.fn(async () => ({ error: null }));
 
 test("the Add test form has Title, Date, Course and the submit button", () => {
-  render(<AddTestForm action={ok} />);
+  render(<AddTestForm {...bounds} action={ok} />);
   expect(screen.getByLabelText("Title")).toBeInTheDocument();
   expect(screen.getByLabelText("Date")).toHaveAttribute("type", "date");
   expect(screen.getByLabelText(/Course/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Add test" })).toBeInTheDocument();
+});
+
+test("the test date inputs are bounded by min and max", () => {
+  const { unmount } = render(<AddTestForm {...bounds} action={ok} />);
+  expect(screen.getByLabelText("Date")).toHaveAttribute("min", "2026-12-04");
+  expect(screen.getByLabelText("Date")).toHaveAttribute("max", "2027-12-04");
+  unmount();
+  render(
+    <ul>
+      <TestRow
+        {...bounds}
+        test={{ id: "t1", title: "Bio midterm", testDate: "2026-12-10", courseLabel: null }}
+        dayText="Thursday, Dec 10"
+        editAction={ok}
+        deleteAction={ok}
+      />
+    </ul>,
+  );
+  expect(screen.getByLabelText("Date")).toHaveAttribute("min", "2026-12-04");
+  expect(screen.getByLabelText("Date")).toHaveAttribute("max", "2027-12-04");
 });
 
 test("the Add assignment form has Title, Due date, Due time, Course and the hint", () => {
@@ -25,7 +46,7 @@ test("the Add assignment form has Title, Due date, Due time, Course and the hint
 });
 
 test("a DATE_IN_PAST error shows in an alert and keeps what was typed", async () => {
-  render(<AddTestForm action={failing} />);
+  render(<AddTestForm {...bounds} action={failing} />);
   await userEvent.type(screen.getByLabelText("Title"), "Bio midterm");
   await userEvent.click(screen.getByRole("button", { name: "Add test" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("That date has already passed.");
@@ -36,6 +57,7 @@ test("a test row shows its title, course and day, with named Edit and Delete but
   render(
     <ul>
       <TestRow
+        {...bounds}
         test={{ id: "t1", title: "Bio midterm", testDate: "2026-12-10", courseLabel: "Biology" }}
         dayText="Thursday, Dec 10"
         editAction={ok}
@@ -112,6 +134,7 @@ test("a rejected test edit keeps the typed value and shows the alert", async () 
   render(
     <ul>
       <TestRow
+        {...bounds}
         test={{ id: "t1", title: "Bio midterm", testDate: "2026-12-10", courseLabel: null }}
         dayText="Thursday, Dec 10"
         editAction={failing}

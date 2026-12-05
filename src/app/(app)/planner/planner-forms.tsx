@@ -67,14 +67,23 @@ function Field({ id, label, children }: { id: string; label: string; children: R
   );
 }
 
-function TestFields({ prefix, title, testDate, course }: { prefix: string; title: string; testDate: string; course: string }) {
+type DateBounds = { min: string; max: string };
+
+function TestFields({
+  prefix,
+  title,
+  testDate,
+  course,
+  min,
+  max,
+}: DateBounds & { prefix: string; title: string; testDate: string; course: string }) {
   return (
     <>
       <Field id={`${prefix}-title`} label="Title">
         <Input id={`${prefix}-title`} name="title" defaultValue={title} maxLength={120} />
       </Field>
       <Field id={`${prefix}-date`} label="Date">
-        <Input id={`${prefix}-date`} name="testDate" type="date" defaultValue={testDate} />
+        <Input id={`${prefix}-date`} name="testDate" type="date" min={min} max={max} defaultValue={testDate} />
       </Field>
       <Field id={`${prefix}-course`} label="Course (optional)">
         <Input id={`${prefix}-course`} name="courseLabel" defaultValue={course} maxLength={80} />
@@ -114,7 +123,7 @@ function AssignmentFields({
   );
 }
 
-export function AddTestForm({ action }: { action: FormAction }) {
+export function AddTestForm({ action, min, max }: DateBounds & { action: FormAction }) {
   const formRef = useRef<HTMLFormElement>(null);
   // Cleared only on success, so a validation error keeps what was typed.
   const { state, onSubmit, isPending } = useKeepOnError(async (prev, formData) => {
@@ -124,7 +133,7 @@ export function AddTestForm({ action }: { action: FormAction }) {
   });
   return (
     <form ref={formRef} method="post" onSubmit={onSubmit} className="flex flex-col gap-3">
-      <TestFields prefix="new-test" title="" testDate="" course="" />
+      <TestFields prefix="new-test" title="" testDate="" course="" min={min} max={max} />
       <ErrorText error={state.error} />
       <Button type="submit" disabled={isPending}>
         Add test
@@ -155,9 +164,11 @@ export function AddAssignmentForm({ action }: { action: FormAction }) {
 export function TestRow({
   test,
   dayText,
+  min,
+  max,
   editAction,
   deleteAction,
-}: {
+}: DateBounds & {
   test: TestItem;
   dayText: string;
   editAction: FormAction;
@@ -186,7 +197,7 @@ export function TestRow({
           className="mt-2 flex flex-col gap-2"
         >
           <input type="hidden" name="testId" value={test.id} />
-          <TestFields prefix={`test-${test.id}`} title={test.title} testDate={test.testDate} course={course} />
+          <TestFields prefix={`test-${test.id}`} title={test.title} testDate={test.testDate} course={course} min={min} max={max} />
           <ErrorText error={editState.error} />
           <Button type="submit" disabled={saving}>
             Save test

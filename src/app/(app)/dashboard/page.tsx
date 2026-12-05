@@ -4,7 +4,7 @@ import { requireStudent } from "@/lib/auth/page-access";
 import { buildDashboard, candidatePrompt } from "@/lib/planner/dashboard";
 import { getPlannerRepo } from "@/lib/planner/server";
 import type { Assignment } from "@/lib/planner/types";
-import { getStudentTimeZone } from "@/lib/profile/student-time-zone";
+import { getStudentProfile } from "@/lib/profile/student-profile";
 import { getStudyRepo } from "@/lib/study/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { addDays, dayLabel, localDateOf, timeLabelOf } from "@/lib/time/local";
@@ -27,17 +27,20 @@ async function Dashboard() {
   const userId = await requireStudent();
   const now = new Date();
   const supabase = await createSupabaseServerClient();
-  const [timeZone, planner, study, profile] = await Promise.all([
-    getStudentTimeZone(supabase, userId),
+  const [{ displayName, timeZone }, planner, study] = await Promise.all([
+    getStudentProfile(supabase, userId),
     getPlannerRepo(),
     getStudyRepo(),
-    supabase.from("profiles").select("display_name").eq("id", userId).maybeSingle(),
   ]);
   const today = localDateOf(now, timeZone);
   // One day of slack so time-zone grouping never drops today's test; buildDashboard filters exactly.
   const [tests, assignments, decks] = await Promise.all([
     planner.listTests(userId, { fromDate: addDays(today, -1), statuses: ["candidate", "confirmed"] }),
-    planner.listAssignments(userId, { dueFrom: new Date(now.getTime() - 30 * 86_400_000).toISOString() }),
+    // Recent work by date, plus every incomplete assignment however old, so overdue work stays visible.
+    planner.listAssignments(userId, {
+      dueFrom: new Date(now.getTime() - 30 * 86_400_000).toISOString(),
+      includeIncompleteBefore: true,
+    }),
     study.listDecks(userId, now),
   ]);
   const model = buildDashboard({ tests, assignments, decks, timeZone, now });
@@ -62,13 +65,13 @@ async function Dashboard() {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold">Welcome, {profile.data?.display_name ?? "friend"}</h1>
+      <h1 className="text-2xl font-semibold">Welcome, {displayName ?? "friend"}</h1>
 
       {empty ? (
         <p className="text-muted-foreground">
           Nothing due yet. Add a test or assignment to see it here.{" "}
           <Link href="/planner" className="underline">
-            Open the planner
+            Go to Tests &amp; assignments
           </Link>
         </p>
       ) : null}
@@ -83,6 +86,8 @@ async function Dashboard() {
               key={t.id}
               candidate={{ id: t.id, title: t.title, testDate: t.testDate }}
               prompt={candidatePrompt(t, model.today)}
+              min={model.today}
+              max={addDays(model.today, 365)}
               confirmAction={confirmTestAction}
               dismissAction={dismissTestAction}
             />
