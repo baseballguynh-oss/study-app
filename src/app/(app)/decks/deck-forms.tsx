@@ -1,9 +1,10 @@
 "use client";
 
-import { useActionState, useRef, useTransition, type FormEvent } from "react";
+import { useActionState, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useKeepOnError } from "@/components/forms/use-keep-on-error";
 import type { Card, Deck } from "@/lib/study/types";
 import type { FormState } from "./actions";
 
@@ -14,22 +15,6 @@ const INITIAL: FormState = { error: null };
 const textareaClass =
   "min-h-20 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
 const selectClass = "h-9 rounded-md border border-input bg-transparent px-3 text-sm";
-
-/**
- * Runs a form action from onSubmit inside a transition instead of as `<form action>`. React resets a form after
- * any form action, which would wipe the student's text on a validation error; this way the fields keep their
- * values and a form that wants to clear itself on success does so in the action.
- */
-function useKeepOnError(action: FormAction) {
-  const [isPending, startTransition] = useTransition();
-  const [state, run] = useActionState<FormState, FormData>(action, INITIAL);
-  const onSubmit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const data = new FormData(e.currentTarget);
-    startTransition(() => run(data));
-  };
-  return { state, onSubmit, isPending };
-}
 
 function ErrorText({ error }: { error: string | null }) {
   return error ? (

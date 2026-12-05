@@ -87,3 +87,14 @@ export function dayLabel(date: string, today: string): string {
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12));
   return new Intl.DateTimeFormat("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" }).format(d);
 }
+
+/** The wall-clock time of an instant in a zone as 24-hour "HH:MM". Read from the numeric fields, so no locale spacing is involved. */
+export function localTimeOf(instant: Date, timeZone: string): string {
+  return new Date(wallAsUtcMs(instant.getTime(), timeZone)).toISOString().slice(11, 16);
+}
+
+/** "5:05 PM" for an instant in a zone, with a plain space. */
+export function timeLabelOf(instant: Date, timeZone: string): string {
+  const [h, m] = localTimeOf(instant, timeZone).split(":").map(Number);
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}

@@ -31,3 +31,28 @@ test("dayLabel", () => {
   expect(dayLabel("2026-12-05", "2026-12-04")).toBe("Tomorrow");
   expect(dayLabel("2026-12-10", "2026-12-04")).toBe("Thursday, Dec 10");
 });
+
+test("localTimeOf gives 24-hour HH:MM in the zone", async () => {
+  const { localTimeOf } = await import("./local");
+  expect(localTimeOf(new Date("2026-12-05T04:59:00Z"), "America/New_York")).toBe("23:59");
+  expect(localTimeOf(new Date("2026-12-05T05:00:00Z"), "America/New_York")).toBe("00:00");
+  expect(localTimeOf(new Date("2026-12-05T12:05:00Z"), "UTC")).toBe("12:05");
+});
+
+test("localTimeOf follows the offset across the New York DST changes", async () => {
+  const { localTimeOf } = await import("./local");
+  // Spring forward 2026-03-08: 07:00Z is 03:00 EDT, 06:59Z is 01:59 EST.
+  expect(localTimeOf(new Date("2026-03-08T06:59:00Z"), "America/New_York")).toBe("01:59");
+  expect(localTimeOf(new Date("2026-03-08T07:00:00Z"), "America/New_York")).toBe("03:00");
+  // Fall back 2026-11-01: 05:30Z is 01:30 EDT, 06:30Z is 01:30 EST.
+  expect(localTimeOf(new Date("2026-11-01T05:30:00Z"), "America/New_York")).toBe("01:30");
+  expect(localTimeOf(new Date("2026-11-01T06:30:00Z"), "America/New_York")).toBe("01:30");
+});
+
+test("timeLabelOf gives h:mm AM/PM with a plain space", async () => {
+  const { timeLabelOf } = await import("./local");
+  expect(timeLabelOf(new Date("2026-12-05T04:59:00Z"), "America/New_York")).toBe("11:59 PM");
+  expect(timeLabelOf(new Date("2026-12-05T05:00:00Z"), "America/New_York")).toBe("12:00 AM");
+  expect(timeLabelOf(new Date("2026-12-05T17:05:00Z"), "UTC")).toBe("5:05 PM");
+  expect(timeLabelOf(new Date("2026-12-05T12:00:00Z"), "UTC")).toBe("12:00 PM");
+});

@@ -1,0 +1,72 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test, vi } from "vitest";
+import { AddAssignmentForm, AddTestForm, AssignmentRow, TestRow } from "./planner-forms";
+
+const failing = vi.fn(async () => ({ error: "That date has already passed." }));
+const ok = vi.fn(async () => ({ error: null }));
+
+test("the Add test form has Title, Date, Course and the submit button", () => {
+  render(<AddTestForm action={ok} />);
+  expect(screen.getByLabelText("Title")).toBeInTheDocument();
+  expect(screen.getByLabelText("Date")).toHaveAttribute("type", "date");
+  expect(screen.getByLabelText(/Course/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add test" })).toBeInTheDocument();
+});
+
+test("the Add assignment form has Title, Due date, Due time, Course and the hint", () => {
+  render(<AddAssignmentForm action={ok} />);
+  expect(screen.getByLabelText("Title")).toBeInTheDocument();
+  expect(screen.getByLabelText("Due date")).toHaveAttribute("type", "date");
+  expect(screen.getByLabelText(/Due time/)).toHaveAttribute("type", "time");
+  expect(screen.getByLabelText(/Course/)).toBeInTheDocument();
+  expect(screen.getByText("No time? We'll use 11:59 PM.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add assignment" })).toBeInTheDocument();
+});
+
+test("a DATE_IN_PAST error shows in an alert and keeps what was typed", async () => {
+  render(<AddTestForm action={failing} />);
+  await userEvent.type(screen.getByLabelText("Title"), "Bio midterm");
+  await userEvent.click(screen.getByRole("button", { name: "Add test" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("That date has already passed.");
+  expect(screen.getByLabelText("Title")).toHaveValue("Bio midterm");
+});
+
+test("a test row shows its title, course and day, with named Edit and Delete buttons", () => {
+  render(
+    <ul>
+      <TestRow
+        test={{ id: "t1", title: "Bio midterm", testDate: "2026-12-10", courseLabel: "Biology" }}
+        dayText="Thursday, Dec 10"
+        editAction={ok}
+        deleteAction={ok}
+      />
+    </ul>,
+  );
+  expect(screen.getByText("Bio midterm")).toBeInTheDocument();
+  expect(screen.getByText(/Biology/)).toBeInTheDocument();
+  expect(screen.getByText("Thursday, Dec 10")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Delete test: Bio midterm" })).toBeInTheDocument();
+  expect(screen.getByLabelText("Date")).toHaveValue("2026-12-10");
+});
+
+test("an assignment row prefills date and time, and the checkbox is named after the title", () => {
+  render(
+    <ul>
+      <AssignmentRow
+        assignment={{ id: "a1", title: "Essay", courseLabel: null, completed: true }}
+        dueDate="2026-12-05"
+        dueTime="23:59"
+        whenText="Tomorrow at 11:59 PM"
+        toggleAction={ok}
+        editAction={ok}
+        deleteAction={ok}
+      />
+    </ul>,
+  );
+  expect(screen.getByLabelText("Due date")).toHaveValue("2026-12-05");
+  expect(screen.getByLabelText(/Due time/)).toHaveValue("23:59");
+  expect(screen.getByRole("checkbox", { name: "Mark done: Essay" })).toBeChecked();
+  expect(screen.getByRole("button", { name: "Delete assignment: Essay" })).toBeInTheDocument();
+  expect(screen.getByText("Essay")).toHaveClass("line-through");
+});
