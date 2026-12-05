@@ -42,3 +42,15 @@ test("listAssignments leaves out hidden assignments", async () => {
   expect((await repo.listAssignments(U, { dueFrom: DUE_FROM, includeIncompleteBefore: true })).map((a) => a.id)).toEqual(["shown"]);
   expect((await repo.listAssignments(U, { dueFrom: DUE_FROM })).map((a) => a.id)).toEqual(["shown"]);
 });
+
+const SYNCED = "00000000-0000-4000-8000-0000000000a1";
+const MINE = "00000000-0000-4000-8000-0000000000a2";
+test("updateAssignment on a classroom assignment throws 42501 like the database guard; manual rows stay editable", async () => {
+  const { repo, state } = fakePlannerRepo({
+    assignments: [asg({ id: SYNCED, source: "classroom" }), asg({ id: MINE })],
+  });
+  const input = { title: "New", dueAt: "2026-11-10T20:00:00.000Z", courseLabel: null };
+  await expect(repo.updateAssignment(U, SYNCED, input)).rejects.toMatchObject({ code: "42501" });
+  expect(state.assignments.find((a) => a.id === SYNCED)?.title).toBe("Essay");
+  expect((await repo.updateAssignment(U, MINE, input))?.title).toBe("New");
+});

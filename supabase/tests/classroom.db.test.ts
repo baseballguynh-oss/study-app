@@ -21,10 +21,13 @@ afterEach(async () => {
 const NOW = "2026-12-05T12:00:00Z";
 const at = (iso: string, plusMinutes: number) => new Date(Date.parse(iso) + plusMinutes * 60_000).toISOString();
 
-async function addConnection(user: string, opts: { lastSyncedAt?: string | null; status?: string } = {}) {
+async function addConnection(
+  user: string,
+  opts: { lastSyncedAt?: string | null; syncStartedAt?: string | null; status?: string } = {},
+) {
   await db.query(
-    "insert into google_connections(user_id, encrypted_refresh_token, scopes, status, last_synced_at) values ($1,'v1.iv.tag.ct',$2,$3,$4)",
-    [user, ["classroom.courses.readonly"], opts.status ?? "active", opts.lastSyncedAt ?? null],
+    "insert into google_connections(user_id, encrypted_refresh_token, scopes, status, last_synced_at, sync_started_at) values ($1,'v1.iv.tag.ct',$2,$3,$4,$5)",
+    [user, ["classroom.courses.readonly"], opts.status ?? "active", opts.lastSyncedAt ?? null, opts.syncStartedAt ?? null],
   );
 }
 
@@ -330,6 +333,12 @@ describe("sync lease", () => {
     expect((await claim(at(NOW, 31))).sort()).toEqual([a, b].sort());
   });
 
+  test("batch claims order by the last attempt, so a failed attempt kept as back-off goes behind", async () => {
+    await addConnection(a, { lastSyncedAt: at(NOW, -300), syncStartedAt: at(NOW, -11) });
+    await addConnection(b, { lastSyncedAt: at(NOW, -240) });
+    expect((await db.query("select u from claim_sync_batch(1, $1) u", [NOW])).rows).toEqual([{ u: b }]);
+  });
+
   test("claim_user_sync claims one user's lease", async () => {
     await addConnection(a, { lastSyncedAt: at(NOW, -5) });
     const claim = async (min: string, now: string) =>
@@ -341,6 +350,80 @@ describe("sync lease", () => {
     await db.query("update google_connections set status='needs_reconnect' where user_id=$1", [a]);
     expect(await claim("2 minutes", at(NOW, 30))).toBe(false);
     expect((await db.query("select claim_user_sync($1, '1 minute', $2) ok", [b, NOW])).rows[0].ok).toBe(false);
+  });
+});
+
+describe("item parse lease", () => {
+  const claim = async (c: pg.Client, limit: number, user: string | null, now: string) =>
+    (await c.query<{ u: string }>("select u from claim_pending_items($1, $2, $3) u", [limit, user, now])).rows.map(
+      (r) => r.u,
+    );
+
+  test("two concurrent claims return disjoint ids", async () => {
+    const course = await addCourse(a);
+    const ids = [await addItem(a, course, "1"), await addItem(a, course, "2"), await addItem(a, course, "3")];
+    const [c1, c2] = await Promise.all([connectSameDb(db), connectSameDb(db)]);
+    extra.push(c1, c2);
+    await c1.query("begin");
+    const first = await claim(c1, 2, null, NOW);
+    const second = await claim(c2, 5, null, NOW);
+    await c1.query("commit");
+    expect(first).toHaveLength(2);
+    expect(second).toHaveLength(1);
+    expect(first.filter((x) => second.includes(x))).toEqual([]);
+    expect([...first, ...second].sort()).toEqual([...ids].sort());
+  });
+
+  test("claims newest first, only pending, and the lease blocks a reclaim for 10 minutes", async () => {
+    const course = await addCourse(a);
+    const old = await addItem(a, course, "old");
+    const recent = await addItem(a, course, "recent");
+    const done = await addItem(a, course, "done");
+    await db.query("update classroom_items set posted_at = $2 where id = $1", [old, at(NOW, -600)]);
+    await db.query("update classroom_items set posted_at = $2 where id = $1", [recent, at(NOW, -5)]);
+    await db.query("update classroom_items set parse_status = 'done' where id = $1", [done]);
+    expect(await claim(db, 1, null, NOW)).toEqual([recent]);
+    expect((await db.query("select parse_started_at from classroom_items where id=$1", [recent])).rows[0]).toEqual({
+      parse_started_at: new Date(NOW),
+    });
+    expect(await claim(db, 5, null, at(NOW, 9))).toEqual([old]);
+    expect(await claim(db, 5, null, at(NOW, 9))).toEqual([]);
+    expect((await claim(db, 5, null, at(NOW, 11))).sort()).toEqual([recent].sort());
+    expect((await claim(db, 5, null, at(NOW, 30))).sort()).toEqual([old, recent].sort());
+  });
+
+  test("filters by user when given", async () => {
+    const ia = await addItem(a, await addCourse(a));
+    const ib = await addItem(b, await addCourse(b));
+    expect(await claim(db, 5, b, NOW)).toEqual([ib]);
+    expect(await claim(db, 5, null, NOW)).toEqual([ia]);
+  });
+
+  test("execute is denied to students and anon", async () => {
+    for (const who of [a, null]) {
+      await asUser(db, who);
+      await expect(db.query("select claim_pending_items(5, null, now())")).rejects.toMatchObject({ code: "42501" });
+      await resetRole(db);
+    }
+    await asService(db);
+    await db.query("select claim_pending_items(5, null, now())");
+  });
+});
+
+describe("schema additions", () => {
+  test("turned_in_at exists and students cannot read parse_started_at", async () => {
+    const itemId = await addItem(a, await addCourse(a));
+    await db.query("update classroom_items set turned_in_at = $2 where id = $1", [itemId, NOW]);
+    await asUser(db, a);
+    await expect(db.query("select turned_in_at from classroom_items")).rejects.toMatchObject({ code: "42501" });
+    await expect(db.query("select parse_started_at from classroom_items")).rejects.toMatchObject({ code: "42501" });
+  });
+
+  test("background_ai_usage has an index on usage_date", async () => {
+    const { rows } = await db.query(
+      "select 1 from pg_indexes where tablename = 'background_ai_usage' and indexdef ilike '%(usage_date)%'",
+    );
+    expect(rows).toHaveLength(1);
   });
 });
 

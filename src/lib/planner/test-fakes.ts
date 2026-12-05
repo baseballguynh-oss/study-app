@@ -91,6 +91,8 @@ export function fakePlannerRepo(seed: Partial<FakePlannerState> = {}): { repo: P
     async updateAssignment(userId, id, input) {
       const a = assignmentOf(userId, id);
       if (!a) return null;
+      // Mirrors the assignments_guard_synced trigger: Classroom owns a synced assignment's fields.
+      if (a.source === "classroom") throw Object.assign(new Error("synced assignment fields are read-only"), { code: "42501" });
       Object.assign(a, input);
       return pubAssignment(a);
     },

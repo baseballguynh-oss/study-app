@@ -8,6 +8,11 @@ export function cleanText(s: string, max: number): string {
   return [...s.replace(UNSAFE, " ")].slice(0, max).join("").trim();
 }
 
+/** Like cleanText for single-line fields: newlines and tabs also become spaces, whitespace runs collapse to one. */
+export function cleanLine(s: string, max: number): string {
+  return [...s.replace(UNSAFE, " ").replace(/\s+/g, " ").trim()].slice(0, max).join("").trim();
+}
+
 export function contentHash(parts: (string | null)[]): string {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }

@@ -41,6 +41,8 @@ create table public.classroom_items (
   parsed_hash text,
   parse_status text not null default 'pending' check (parse_status in ('pending', 'done', 'skipped', 'failed')),
   parse_attempts int not null default 0,
+  parse_started_at timestamptz,
+  turned_in_at timestamptz,
   unique (user_id, kind, classroom_id)
 );
 
@@ -55,6 +57,8 @@ create table public.background_ai_usage (
   cost_micro_usd bigint not null default 0,
   primary key (user_id, usage_date)
 );
+
+create index background_ai_usage_date_idx on public.background_ai_usage (usage_date);
 
 -- Plain unique constraints (NULLS DISTINCT: any number of unlinked rows) so the sync can upsert with
 -- on conflict (source_item_id); a partial index would not match an ON CONFLICT without its predicate.
@@ -132,7 +136,8 @@ create trigger assignments_guard_synced
   before update on public.assignments
   for each row execute function public.guard_synced_assignment();
 
--- Claims up to p_limit due connections for a sync run (lease = sync_started_at, 10 minutes).
+-- Claims up to p_limit due connections for a sync run (lease = sync_started_at, 10 minutes). Ordered by the
+-- last attempt (a failed attempt keeps sync_started_at as back-off), never-attempted first.
 -- Due = never synced or last synced over 3h50m ago. SKIP LOCKED keeps concurrent runners disjoint;
 -- a row committed by another runner meanwhile is re-checked against the lease and dropped.
 create function public.claim_sync_batch(p_limit int, p_now timestamptz) returns setof uuid
@@ -145,7 +150,7 @@ as $$
     where g.status = 'active'
       and (g.last_synced_at is null or g.last_synced_at < p_now - interval '3 hours 50 minutes')
       and (g.sync_started_at is null or g.sync_started_at < p_now - interval '10 minutes')
-    order by g.last_synced_at nulls first
+    order by coalesce(g.sync_started_at, g.last_synced_at) nulls first
     limit p_limit
     for update skip locked
   )
@@ -153,6 +158,28 @@ as $$
   from picked
   where g.user_id = picked.user_id
   returning g.user_id
+$$;
+
+-- Claims up to p_limit pending items for parsing (lease = parse_started_at, 10 minutes), newest first,
+-- optionally for one user. SKIP LOCKED keeps concurrent runners disjoint.
+create function public.claim_pending_items(p_limit int, p_user uuid, p_now timestamptz) returns setof uuid
+language sql
+security definer
+set search_path = public
+as $$
+  with picked as (
+    select i.id from public.classroom_items i
+    where i.parse_status = 'pending'
+      and (i.parse_started_at is null or i.parse_started_at < p_now - interval '10 minutes')
+      and (p_user is null or i.user_id = p_user)
+    order by i.posted_at desc
+    limit p_limit
+    for update skip locked
+  )
+  update public.classroom_items i set parse_started_at = p_now
+  from picked
+  where i.id = picked.id
+  returning i.id
 $$;
 
 -- Claims the same lease for one user (on connect / "sync now"); true if this call took it.
@@ -255,6 +282,8 @@ $$;
 
 revoke execute on function public.claim_sync_batch(int, timestamptz) from public, anon, authenticated;
 grant execute on function public.claim_sync_batch(int, timestamptz) to service_role;
+revoke execute on function public.claim_pending_items(int, uuid, timestamptz) from public, anon, authenticated;
+grant execute on function public.claim_pending_items(int, uuid, timestamptz) to service_role;
 revoke execute on function public.claim_user_sync(uuid, interval, timestamptz) from public, anon, authenticated;
 grant execute on function public.claim_user_sync(uuid, interval, timestamptz) to service_role;
 revoke execute on function public.reserve_background_parse(uuid, int, bigint, bigint, timestamptz) from public, anon, authenticated;
