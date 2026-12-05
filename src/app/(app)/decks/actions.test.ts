@@ -18,7 +18,8 @@ vi.mock("@/lib/study/service", () => ({
   deleteCard: (...a: unknown[]) => service.deleteCard(...a),
 }));
 vi.mock("@/lib/study/server", () => ({ getStudyRepo: async () => ({}) }));
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+const revalidatePath = vi.fn();
+vi.mock("next/cache", () => ({ revalidatePath: (...a: unknown[]) => revalidatePath(...a) }));
 
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import {
@@ -48,6 +49,7 @@ const actions = [
 let errorLog: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   for (const fn of Object.values(service)) fn.mockReset();
+  revalidatePath.mockReset();
   errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -99,4 +101,28 @@ test.each([
 test("validation errors still map to their messages", async () => {
   service.addCard.mockResolvedValue({ ok: false, error: "FRONT_REQUIRED" });
   expect(await addCardAction({ error: null }, form())).toEqual({ error: "The front of the card can't be empty." });
+});
+
+test.each(actions.filter(([n]) => n !== "createDeckAction" && n !== "deleteDeckAction"))(
+  "%s revalidates the decks tree and the dashboard on success",
+  async (_n, action, svc) => {
+    service[svc].mockResolvedValue({ ok: true, value: {} });
+    expect(await action({ error: null }, form())).toEqual({ error: null });
+    expect(revalidatePath.mock.calls).toEqual([["/decks", "layout"], ["/dashboard"]]);
+  },
+);
+
+test.each([
+  ["createDeckAction", createDeckAction, "createDeck", { ok: true, value: { id: "d1" } }],
+  ["deleteDeckAction", deleteDeckAction, "deleteDeck", { ok: true }],
+] as const)("%s revalidates the decks tree and the dashboard before it redirects", async (_n, action, svc, result) => {
+  service[svc].mockResolvedValue(result);
+  await action({ error: null }, form({ title: "Bio" })).catch(() => {});
+  expect(revalidatePath.mock.calls).toEqual([["/decks", "layout"], ["/dashboard"]]);
+});
+
+test("a failed deck action revalidates nothing", async () => {
+  service.addCard.mockResolvedValue({ ok: false, error: "FRONT_REQUIRED" });
+  await addCardAction({ error: null }, form());
+  expect(revalidatePath).not.toHaveBeenCalled();
 });

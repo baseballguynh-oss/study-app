@@ -30,8 +30,12 @@ async function guarded<T>(name: string, run: () => Promise<T>): Promise<{ ok: tr
   }
 }
 
-// Deck lists and the deck page both show counts, so every change refreshes the whole /decks tree.
-const refresh = () => revalidatePath("/decks", "layout");
+// Deck lists and the deck page both show counts, so every change refreshes the whole /decks tree. The dashboard's
+// "Cards to review" lists decks too. (gradeCardAction deliberately revalidates nothing.)
+function refresh() {
+  revalidatePath("/decks", "layout");
+  revalidatePath("/dashboard");
+}
 
 export async function createDeckAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const userId = await requireStudent();
