@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { requireStudent } from "@/lib/auth/page-access";
+import { cardCountLabel } from "@/lib/study/labels";
 import { getStudyRepo } from "@/lib/study/server";
 import {
   addCardAction,
@@ -35,7 +36,7 @@ async function DeckDetail({ params }: { params: Promise<{ deckId: string }> }) {
     <>
       <h1 className="text-2xl font-semibold">{deck.title}</h1>
       <p className="text-sm text-muted-foreground">
-        {deck.cardCount} cards · {deck.dueCount} due
+        {cardCountLabel(deck.cardCount)} · {deck.dueCount} due
       </p>
       {deck.dueCount > 0 && (
         <Link href={`/decks/${deck.id}/review`} className="font-medium underline">

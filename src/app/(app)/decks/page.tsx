@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Button } from "@/components/ui/button";
 import { requireStudent } from "@/lib/auth/page-access";
+import { cardCountLabel } from "@/lib/study/labels";
 import { getStudyRepo } from "@/lib/study/server";
 import { createDeckAction } from "./actions";
 import { NewDeckForm } from "./deck-forms";
@@ -36,7 +37,7 @@ async function DeckList() {
                   {d.title}
                 </Link>
                 <p className="text-sm text-muted-foreground">
-                  {d.cardCount} cards &middot; {d.dueCount} due
+                  {cardCountLabel(d.cardCount)} &middot; {d.dueCount} due
                 </p>
               </div>
               {d.dueCount === 0 ? (
