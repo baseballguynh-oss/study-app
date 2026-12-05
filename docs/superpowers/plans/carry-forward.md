@@ -93,3 +93,9 @@ Work found during Plan 1 that was deliberately left for later. Each later plan's
 - CARRY TO TASK 9: atomic event claim (insert … on conflict do nothing; release on failure). Done in Task 9.
 - CARRY TO TASK 9: atomic duplicate add/remove (SQL functions). Done in Task 9.
 - CARRY TO TASK 11: parent callback resolves the user via `client_reference_id`, with a no-user test. Done in Task 11.
+
+## From Plan 2 (decks & tests)
+
+- **Plan 3:** Classroom sync inserts `assignments` with `source='classroom'` and `tests` candidates with `source='detected'` through the service role. It must stop students from editing `title` and `due_at` on classroom rows (a trigger or a split update policy), or the next sync will silently overwrite their edits. It should add a `courses` table and a nullable `course_id` next to `course_label`.
+- **Plan 5:** Nudges read only `tests.status = 'confirmed'`. `test_date` is a local calendar date, so "3 days before" is `addDays(test_date, -3)` in the student's zone.
+- **Plan 6:** `review_logs` already stores everything the premium analytics need (rating, state before the review, stability, difficulty, scheduled days, review time).

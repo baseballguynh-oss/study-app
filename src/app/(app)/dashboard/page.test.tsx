@@ -1,12 +1,149 @@
+import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import { render, screen } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
+import type { Assignment, PlannerTest } from "@/lib/planner/types";
 
-vi.mock("@/lib/auth/page-access", () => ({ requireStudent: () => new Promise(() => {}) }));
-vi.mock("@/lib/supabase/server", () => ({ createSupabaseServerClient: vi.fn() }));
+const requireStudent = vi.fn();
+vi.mock("@/lib/auth/page-access", () => ({ requireStudent: () => requireStudent() }));
 
-test("dashboard shows a loading state while access is checked, without its own nav", async () => {
+const listTests = vi.fn();
+const listAssignments = vi.fn();
+const listDecks = vi.fn();
+vi.mock("@/lib/planner/server", () => ({ getPlannerRepo: async () => ({ listTests, listAssignments }) }));
+vi.mock("@/lib/study/server", () => ({ getStudyRepo: async () => ({ listDecks }) }));
+vi.mock("@/lib/profile/student-time-zone", () => ({ getStudentTimeZone: async () => "America/Los_Angeles" }));
+const maybeSingle = vi.fn();
+vi.mock("@/lib/supabase/server", () => ({
+  createSupabaseServerClient: async () => ({
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle }) }) }),
+  }),
+}));
+vi.mock("../planner/actions", () => ({
+  confirmTestAction: vi.fn(),
+  dismissTestAction: vi.fn(),
+  toggleAssignmentAction: vi.fn(),
+}));
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-04T07:30:00Z")); // Dec 3, 11:30 pm in Los Angeles
+  requireStudent.mockReset().mockResolvedValue("user-1");
+  listTests.mockReset().mockResolvedValue([]);
+  listAssignments.mockReset().mockResolvedValue([]);
+  listDecks.mockReset().mockResolvedValue([]);
+  maybeSingle.mockReset().mockResolvedValue({ data: { display_name: "Sam" } });
+});
+
+const test_ = (o: Partial<PlannerTest> & { id: string }): PlannerTest => ({
+  title: "Bio quiz",
+  testDate: "2026-12-10",
+  courseLabel: null,
+  status: "confirmed",
+  source: "manual",
+  confidence: null,
+  ...o,
+});
+const asg = (o: Partial<Assignment> & { id: string }): Assignment => ({
+  title: "Essay",
+  dueAt: "2026-12-10T20:00:00Z",
+  courseLabel: null,
+  completedAt: null,
+  source: "manual",
+  ...o,
+});
+
+/** Finds the async server component under the page's Suspense so it can be awaited and rendered. */
+function findAsync(node: ReactNode): (() => Promise<ReactNode>) | null {
+  if (!isValidElement(node)) return null;
+  const el = node as ReactElement<{ children?: ReactNode }>;
+  if (typeof el.type === "function" && el.type.constructor.name === "AsyncFunction") {
+    return el.type as () => Promise<ReactNode>;
+  }
+  for (const child of Children.toArray(el.props.children)) {
+    const found = findAsync(child);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Renders the page shell, then the awaited server component in its place (the loading test keeps the shell). */
+async function renderPage() {
+  const { default: DashboardPage } = await import("./page");
+  const shell = DashboardPage();
+  const inner = findAsync(shell);
+  if (!inner) throw new Error("no async dashboard component found");
+  render(<main>{await inner()}</main>);
+}
+
+async function renderShell() {
   const { default: DashboardPage } = await import("./page");
   render(<DashboardPage />);
+}
+
+test("dashboard shows a loading state while access is checked, without its own nav", async () => {
+  requireStudent.mockReturnValue(new Promise(() => {}));
+  await renderShell();
   expect(screen.getByText("Loading...")).toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Billing" })).not.toBeInTheDocument();
+  expect(requireStudent).toHaveBeenCalled();
+  expect(listTests).not.toHaveBeenCalled();
+});
+
+test("with nothing at all it shows the welcome line and the empty state with a planner link", async () => {
+  await renderPage();
+  expect(await screen.findByText("Nothing due yet. Add a test or assignment to see it here.")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Welcome, Sam" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /planner|add a test/i })).toHaveAttribute("href", "/planner");
+  expect(requireStudent).toHaveBeenCalled();
+  expect(screen.queryByRole("heading", { name: "Overdue" })).not.toBeInTheDocument();
+});
+
+test("reads are scoped by the session user and start a day before today, with a 30 day assignment window", async () => {
+  await renderPage();
+  await screen.findByText(/Nothing due yet/);
+  expect(listTests).toHaveBeenCalledWith("user-1", { fromDate: "2026-12-02", statuses: ["candidate", "confirmed"] });
+  expect(listAssignments).toHaveBeenCalledWith("user-1", { dueFrom: "2026-11-04T07:30:00.000Z" });
+  expect(listDecks).toHaveBeenCalledWith("user-1", new Date("2026-12-04T07:30:00Z"));
+});
+
+test("renders sections in order: candidates, overdue, days, cards to review", async () => {
+  listTests.mockResolvedValue([
+    test_({ id: "c1", status: "candidate", testDate: "2026-12-10", title: "Chem test" }),
+    test_({ id: "t1", testDate: "2026-12-03", title: "Bio quiz" }),
+  ]);
+  listAssignments.mockResolvedValue([
+    asg({ id: "late", title: "Old essay", dueAt: "2026-12-01T20:00:00Z" }),
+    asg({ id: "a1", title: "Lab report", dueAt: "2026-12-04T05:00:00Z" }),
+    asg({ id: "a2", title: "Done thing", dueAt: "2026-12-04T06:00:00Z", completedAt: "2026-12-04T06:30:00Z" }),
+  ]);
+  listDecks.mockResolvedValue([
+    { id: "d1", title: "Cells", dueCount: 4, cardCount: 9, nextDueAt: null },
+    { id: "d2", title: "Quiet", dueCount: 0, cardCount: 3, nextDueAt: null },
+  ]);
+  await renderPage();
+  await screen.findByRole("heading", { name: "Is this a test?" });
+
+  const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+  expect(headings).toEqual(["Is this a test?", "Overdue", "Today", "Cards to review"]);
+  expect(screen.queryByText(/Nothing due yet/)).not.toBeInTheDocument();
+
+  expect(screen.getByText("Looks like you have a Chem test on Dec 10 — right?")).toBeInTheDocument();
+  // Overdue row shows its local due date.
+  expect(screen.getByText("Old essay")).toBeInTheDocument();
+  expect(screen.getByText(/Tuesday, Dec 1/)).toBeInTheDocument();
+  // Today: the test first (marked), then assignments with local times and done checkboxes.
+  const today = screen.getByRole("region", { name: "Today" });
+  const items = Array.from(today.querySelectorAll("li")).map((li) => li.textContent ?? "");
+  expect(items[0]).toContain("Bio quiz");
+  expect(items[0]).toContain("Test");
+  expect(items[1]).toContain("Lab report");
+  expect(items[1]).toContain("9:00 PM");
+  expect(screen.getByRole("checkbox", { name: "Mark done: Lab report" })).not.toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Mark done: Done thing" })).toBeChecked();
+  expect(screen.getByText("Done thing")).toHaveClass("line-through");
+  // Review.
+  expect(screen.getByText("Cells")).toBeInTheDocument();
+  expect(screen.getByText("4 due")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Review Cells" })).toHaveAttribute("href", "/decks/d1/review");
+  expect(screen.queryByText("Quiet")).not.toBeInTheDocument();
 });

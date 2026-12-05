@@ -71,8 +71,10 @@ test("an assignment row prefills date and time, and the checkbox is named after 
   expect(screen.getByText("Essay")).toHaveClass("line-through");
 });
 
+type A = (prev: { error: string | null }, fd: FormData) => Promise<{ error: string | null }>;
+
 test("the done checkbox submits done=true when not completed and done=false when completed, with the assignment id", async () => {
-  const toggle = vi.fn(async (_prev: { error: string | null }, _fd: FormData) => ({ error: null }));
+  const toggle = vi.fn<A>(async () => ({ error: null }));
   const { rerender } = render(<DoneCheckbox assignmentId="a1" completed={false} title="Essay" action={toggle} />);
   await userEvent.click(screen.getByRole("checkbox", { name: "Mark done: Essay" }));
   await vi.waitFor(() => expect(toggle).toHaveBeenCalledTimes(1));
@@ -88,8 +90,8 @@ test("the done checkbox submits done=true when not completed and done=false when
 
 test("while the toggle is pending the checkbox keeps focus, is aria-disabled and ignores further clicks", async () => {
   let release: () => void = () => {};
-  const toggle = vi.fn(
-    (_prev: { error: string | null }, _fd: FormData) =>
+  const toggle = vi.fn<A>(
+    () =>
       new Promise<{ error: string | null }>((resolve) => {
         release = () => resolve({ error: null });
       }),

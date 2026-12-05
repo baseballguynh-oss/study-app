@@ -1,22 +1,148 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { requireStudent } from "@/lib/auth/page-access";
+import { buildDashboard, candidatePrompt } from "@/lib/planner/dashboard";
+import { getPlannerRepo } from "@/lib/planner/server";
+import type { Assignment } from "@/lib/planner/types";
+import { getStudentTimeZone } from "@/lib/profile/student-time-zone";
+import { getStudyRepo } from "@/lib/study/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { addDays, dayLabel, localDateOf, timeLabelOf } from "@/lib/time/local";
+import { confirmTestAction, dismissTestAction, toggleAssignmentAction } from "../planner/actions";
+import { DoneCheckbox } from "../planner/planner-forms";
+import { CandidateCard } from "./candidate-card";
 
 export default function DashboardPage() {
   return (
-    <main className="flex flex-1 flex-col items-center justify-center gap-4 p-6">
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 p-6">
       <Suspense fallback={<p>Loading...</p>}>
-        <Welcome />
+        <Dashboard />
       </Suspense>
     </main>
   );
 }
 
-async function Welcome() {
+async function Dashboard() {
   // Server-side gate in addition to the proxy.
   const userId = await requireStudent();
-
+  const now = new Date();
   const supabase = await createSupabaseServerClient();
-  const { data } = await supabase.from("profiles").select("display_name").eq("id", userId).maybeSingle();
-  return <h1 className="text-2xl font-semibold">Welcome, {data?.display_name ?? "friend"}</h1>;
+  const [timeZone, planner, study, profile] = await Promise.all([
+    getStudentTimeZone(supabase, userId),
+    getPlannerRepo(),
+    getStudyRepo(),
+    supabase.from("profiles").select("display_name").eq("id", userId).maybeSingle(),
+  ]);
+  const today = localDateOf(now, timeZone);
+  // One day of slack so time-zone grouping never drops today's test; buildDashboard filters exactly.
+  const [tests, assignments, decks] = await Promise.all([
+    planner.listTests(userId, { fromDate: addDays(today, -1), statuses: ["candidate", "confirmed"] }),
+    planner.listAssignments(userId, { dueFrom: new Date(now.getTime() - 30 * 86_400_000).toISOString() }),
+    study.listDecks(userId, now),
+  ]);
+  const model = buildDashboard({ tests, assignments, decks, timeZone, now });
+  const empty =
+    model.candidates.length === 0 && model.overdue.length === 0 && model.days.length === 0 && model.reviewDecks.length === 0;
+
+  const AssignmentItem = ({ a, when }: { a: Assignment; when: string }) => {
+    const done = a.completedAt !== null;
+    return (
+      <li className="flex items-start gap-3 rounded-md border p-3">
+        <DoneCheckbox assignmentId={a.id} completed={done} title={a.title} action={toggleAssignmentAction} />
+        <div className="flex flex-1 flex-col gap-0.5">
+          <span className={`font-medium ${done ? "text-muted-foreground line-through" : ""}`}>{a.title}</span>
+          <span className="text-sm text-muted-foreground">
+            {a.courseLabel ? `${a.courseLabel} \u00b7 ` : ""}
+            {when}
+          </span>
+        </div>
+      </li>
+    );
+  };
+
+  return (
+    <>
+      <h1 className="text-2xl font-semibold">Welcome, {profile.data?.display_name ?? "friend"}</h1>
+
+      {empty ? (
+        <p className="text-muted-foreground">
+          Nothing due yet. Add a test or assignment to see it here.{" "}
+          <Link href="/planner" className="underline">
+            Open the planner
+          </Link>
+        </p>
+      ) : null}
+
+      {model.candidates.length > 0 ? (
+        <section aria-labelledby="candidates-heading" className="flex flex-col gap-3">
+          <h2 id="candidates-heading" className="text-lg font-semibold">
+            Is this a test?
+          </h2>
+          {model.candidates.map((t) => (
+            <CandidateCard
+              key={t.id}
+              candidate={{ id: t.id, title: t.title, testDate: t.testDate }}
+              prompt={candidatePrompt(t, model.today)}
+              confirmAction={confirmTestAction}
+              dismissAction={dismissTestAction}
+            />
+          ))}
+        </section>
+      ) : null}
+
+      {model.overdue.length > 0 ? (
+        <section aria-labelledby="overdue-heading" className="flex flex-col gap-3">
+          <h2 id="overdue-heading" className="text-lg font-semibold">
+            Overdue
+          </h2>
+          <ul className="flex flex-col gap-3">
+            {model.overdue.map((a) => (
+              <AssignmentItem key={a.id} a={a} when={`Due ${dayLabel(localDateOf(new Date(a.dueAt), timeZone), model.today)}`} />
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {model.days.map((d) => (
+        <section key={d.date} aria-labelledby={`day-${d.date}`} className="flex flex-col gap-3">
+          <h2 id={`day-${d.date}`} className="text-lg font-semibold">
+            {d.label}
+          </h2>
+          <ul className="flex flex-col gap-3">
+            {d.tests.map((t) => (
+              <li key={t.id} className="flex flex-wrap items-baseline gap-2 rounded-md border p-3">
+                <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium">Test</span>
+                <span className="font-medium">{t.title}</span>
+                {t.courseLabel ? <span className="text-sm text-muted-foreground">{t.courseLabel}</span> : null}
+              </li>
+            ))}
+            {d.assignments.map((a) => (
+              <AssignmentItem key={a.id} a={a} when={`Due ${timeLabelOf(new Date(a.dueAt), timeZone)}`} />
+            ))}
+          </ul>
+        </section>
+      ))}
+
+      {model.reviewDecks.length > 0 ? (
+        <section aria-labelledby="review-heading" className="flex flex-col gap-3">
+          <h2 id="review-heading" className="text-lg font-semibold">
+            Cards to review
+          </h2>
+          <ul className="flex flex-col gap-3">
+            {model.reviewDecks.map((d) => (
+              <li key={d.id} className="flex items-center justify-between gap-3 rounded-md border p-3">
+                <span className="font-medium">{d.title}</span>
+                <span className="flex items-center gap-3">
+                  <span className="text-sm text-muted-foreground">{d.dueCount} due</span>
+                  <Link href={`/decks/${d.id}/review`} aria-label={`Review ${d.title}`} className="underline">
+                    Review
+                  </Link>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </>
+  );
 }
