@@ -97,5 +97,43 @@ Work found during Plan 1 that was deliberately left for later. Each later plan's
 ## From Plan 2 (decks & tests)
 
 - **Plan 3:** Classroom sync inserts `assignments` with `source='classroom'` and `tests` candidates with `source='detected'` through the service role. It must stop students from editing `title` and `due_at` on classroom rows (a trigger or a split update policy), or the next sync will silently overwrite their edits. It should add a `courses` table and a nullable `course_id` next to `course_label`.
+- **Plan 3:** Every incomplete assignment now stays visible forever, in Overdue and on /planner. Plan 3 must sync Classroom submission state into `completed_at`, or scope Overdue, so old Classroom coursework does not flood Overdue.
+- **Plan 3:** Students can delete confirmed detected tests and Classroom assignments. Sync upserts by Classroom ID, so a deleted row comes back on the next sync. Plan 3 needs a tombstone or hidden flag, or delete should become hide for synced rows.
 - **Plan 5:** Nudges read only `tests.status = 'confirmed'`. `test_date` is a local calendar date, so "3 days before" is `addDays(test_date, -3)` in the student's zone.
 - **Plan 6:** `review_logs` already stores everything the premium analytics need (rating, state before the review, stability, difficulty, scheduled days, review time).
+
+## Plan 2 unassigned minors
+
+Found in the Plan 2 reviews and deliberately left. Fix the first group before AI card generation.
+
+### Before AI card generation
+
+- `listCards` (and `listDecks`, `listTests`, `listAssignments`) are silently truncated by PostgREST's 1000-row cap. The per-card `cards(due)` embed in `listDecks` / `getDeck` also sends one timestamp per card; move counts to a view or RPC. Fix both before AI generation can create hundreds of cards.
+- The `.or()` filter in `listAssignments` (`due_at.gte."<ts>",completed_at.is.null`) has never run against real PostgREST; add it to an e2e smoke test.
+- The a11y and mobile pass: focus management in the review session (no focus move on reveal or advance), and the small checkbox hit target.
+
+### Stay deferred
+
+- `zonedDateTimeToUtc` does not range-check its input (its only caller validates first); it has no comment on the +/-24h sampling and lacks edge tests.
+- `(app)/error.tsx` does not log on the client (the server has the digest).
+- `set_updated_at` execute is not revoked from anon/authenticated (trigger-only, not security definer).
+- The planner DB test has overlapping assertions.
+- `record_review`'s `search_path` omits `pg_temp` (service-role only).
+- The lock test can leave an unawaited rejection when it is failing.
+- The `listDecks` / `getDeck` nested `cards(due)` select sends one timestamp per card (move to a count view or RPC before AI generation).
+- No tests show students being denied update or delete on `review_logs` (the grant is select-only).
+- The `ownsTest` pre-check duplicates RLS (one extra round-trip).
+- A module-level mutable clock in `study/service.test.ts`.
+- No confirm-true test for `DeleteDeckForm`; a stale per-row delete error; no page-level `notFound` tests.
+- Review session: no focus management on reveal or advance.
+- A retry after a lost response shows the "another tab" toast.
+- The A-branch of the Space guard is unreachable; "Check for more cards" is not disabled while refreshing.
+- `requireStudent` redirects without `?next=` (the proxy handles it first).
+- The `check()` code test was not seen failing first (process note).
+- A row stays stale after a delete in another tab (planner and decks).
+- The DST fall-back second-hour prefill resolves to the earlier instant.
+- Small checkbox hit target.
+- No dashboard page test for a rejected `requireStudent`; `findAsync` relies on the AsyncFunction name.
+- `candidatePrompt` "an" uses the first letter, not the sound ("an Unit test").
+- A candidate edit date with `min=today` blocks Save for a candidate dated yesterday (only reachable when a page is left open past midnight).
+- `src/lib/billing/supabase-repo.ts` keeps its own `check()` (no Postgres code on the error); fold it into `src/lib/supabase/errors.ts` when billing is next touched.
