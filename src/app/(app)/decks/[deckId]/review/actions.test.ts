@@ -58,10 +58,13 @@ test("requireStudent runs even when the input is invalid", async () => {
   expect(requireStudent).toHaveBeenCalledTimes(1);
 });
 
-test("an unexpected failure reads as not_found and logs only the tag, action name and code", async () => {
+test("an unexpected failure rejects with a generic error and logs only the tag, action name and code", async () => {
   const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
   reviewCard.mockRejectedValueOnce(Object.assign(new Error("secret card text user-1"), { code: "XX000" }));
-  expect(await call({ cardId: "c1", expectedReps: 0, grade: 3 })).toBe("not_found");
+  const err = await call({ cardId: "c1", expectedReps: 0, grade: 3 }).catch((e: unknown) => e);
+  expect(err).toBeInstanceOf(Error);
+  expect((err as Error).message).toBe("grade failed");
+  expect((err as Error).message).not.toMatch(/secret|user-1|XX000/);
   expect(errorLog.mock.calls).toEqual([["[study-action]", "gradeCard", "XX000"]]);
   errorLog.mockRestore();
 });

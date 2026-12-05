@@ -10,7 +10,8 @@ const isGrade = (g: unknown): g is Grade => g === 1 || g === 2 || g === 3 || g =
 
 /**
  * Records one review. Client input is untrusted, so it is validated here; anything malformed reads as
- * "not_found", and so does an unexpected database error (logged by the shared guard, code only). No revalidatePath: re-rendering the review page mid-session would swap the cards prop.
+ * "not_found". An unexpected database error is logged by the shared guard (code only) and then thrown as a generic
+ * error, so the client keeps the card and offers a retry. No revalidatePath: re-rendering the review page mid-session would swap the cards prop.
  */
 export async function gradeCardAction(input: {
   cardId: string;
@@ -31,5 +32,7 @@ export async function gradeCardAction(input: {
   const r = await guarded("study-action", "gradeCard", async () =>
     reviewCard(await getStudyRepo(), userId, cardId, expectedReps, grade, new Date()),
   );
-  return r.ok ? r.value : "not_found";
+  // The guard has already logged the code. Throw a generic error so the client keeps the card and shows its retry toast.
+  if (!r.ok) throw new Error("grade failed");
+  return r.value;
 }
