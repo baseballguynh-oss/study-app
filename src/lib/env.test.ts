@@ -29,3 +29,57 @@ test("APP_URL trailing slashes are stripped (no //billing/success)", () => {
 test("APP_URL must still be a URL", () => {
   expect(() => parseServerEnv({ ...valid, APP_URL: "not a url" })).toThrow(/APP_URL/);
 });
+
+const KEY32 = Buffer.alloc(32, 7).toString("base64");
+test("new Classroom/AI/cron vars are optional with defaults", () => {
+  const e = parseServerEnv(valid);
+  expect(e.GOOGLE_CLIENT_ID).toBeUndefined();
+  expect(e.ANTHROPIC_API_KEY).toBeUndefined();
+  expect(e.CRON_SECRET).toBeUndefined();
+  expect(e.CLAUDE_PARSE_MODEL).toBe("claude-haiku-5-5");
+  expect(e.AI_BACKGROUND_DAILY_BUDGET_USD).toBe(1);
+});
+test("blank new vars (from .env.example) are treated as unset", () => {
+  const e = parseServerEnv({
+    ...valid,
+    GOOGLE_CLIENT_ID: "",
+    GOOGLE_CLIENT_SECRET: "",
+    GOOGLE_TOKEN_KEY: "",
+    ANTHROPIC_API_KEY: "",
+    CLAUDE_PARSE_MODEL: "",
+    AI_BACKGROUND_DAILY_BUDGET_USD: "",
+    CRON_SECRET: "",
+  });
+  expect(e.GOOGLE_TOKEN_KEY).toBeUndefined();
+  expect(e.CLAUDE_PARSE_MODEL).toBe("claude-haiku-5-5");
+  expect(e.AI_BACKGROUND_DAILY_BUDGET_USD).toBe(1);
+});
+test("all three Google vars together parse", () => {
+  const e = parseServerEnv({ ...valid, GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "s", GOOGLE_TOKEN_KEY: KEY32 });
+  expect(e.GOOGLE_TOKEN_KEY).toBe(KEY32);
+});
+test("GOOGLE_TOKEN_KEY must decode to exactly 32 bytes", () => {
+  const google = { GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "s" };
+  expect(() => parseServerEnv({ ...valid, ...google, GOOGLE_TOKEN_KEY: Buffer.alloc(16).toString("base64") })).toThrow(
+    /GOOGLE_TOKEN_KEY/,
+  );
+  expect(() => parseServerEnv({ ...valid, ...google, GOOGLE_TOKEN_KEY: Buffer.alloc(33).toString("base64") })).toThrow(
+    /GOOGLE_TOKEN_KEY/,
+  );
+});
+test("setting only some Google vars fails", () => {
+  const msg = /Set all of GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_TOKEN_KEY, or none/;
+  expect(() => parseServerEnv({ ...valid, GOOGLE_CLIENT_ID: "id" })).toThrow(msg);
+  expect(() => parseServerEnv({ ...valid, GOOGLE_CLIENT_ID: "id", GOOGLE_TOKEN_KEY: KEY32 })).toThrow(msg);
+  expect(() => parseServerEnv({ ...valid, GOOGLE_CLIENT_SECRET: "s" })).toThrow(msg);
+});
+test("CRON_SECRET must be at least 32 chars", () => {
+  expect(() => parseServerEnv({ ...valid, CRON_SECRET: "short" })).toThrow(/CRON_SECRET/);
+  expect(parseServerEnv({ ...valid, CRON_SECRET: "x".repeat(32) }).CRON_SECRET).toBe("x".repeat(32));
+});
+test("AI_BACKGROUND_DAILY_BUDGET_USD is a non-negative number", () => {
+  expect(parseServerEnv({ ...valid, AI_BACKGROUND_DAILY_BUDGET_USD: "2.5" }).AI_BACKGROUND_DAILY_BUDGET_USD).toBe(2.5);
+  expect(parseServerEnv({ ...valid, AI_BACKGROUND_DAILY_BUDGET_USD: "0" }).AI_BACKGROUND_DAILY_BUDGET_USD).toBe(0);
+  expect(() => parseServerEnv({ ...valid, AI_BACKGROUND_DAILY_BUDGET_USD: "-1" })).toThrow(/AI_BACKGROUND_DAILY_BUDGET_USD/);
+  expect(() => parseServerEnv({ ...valid, AI_BACKGROUND_DAILY_BUDGET_USD: "abc" })).toThrow(/AI_BACKGROUND_DAILY_BUDGET_USD/);
+});
