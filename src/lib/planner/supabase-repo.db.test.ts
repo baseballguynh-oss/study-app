@@ -181,9 +181,36 @@ test("hideAssignment on someone else's row changes nothing and reads false", asy
   expect(rows[0].hidden_at).toBeNull();
 });
 
-test("the assignments query shape skips a hidden incomplete row (hidden_at is null filter) and reads the classroom link", async () => {
+/** Translates the recorded PostgREST filter calls mechanically into a SQL where clause (only the shapes the repo uses). */
+function filtersToSql(calls: [string, ...unknown[]][]): { where: string; values: unknown[] } {
+  const parts: string[] = [];
+  const values: unknown[] = [];
+  const ident = /^[a-z_]+$/;
+  const bind = (v: unknown) => (values.push(v), `$${values.length}`);
+  const cond = (col: string, op: string, v: unknown) => {
+    if (!ident.test(col)) throw new Error("bad identifier");
+    if (op === "eq") return `${col} = ${bind(v)}`;
+    if (op === "gte") return `${col} >= ${bind(v)}`;
+    if (op === "is" && v === null) return `${col} is null`;
+    throw new Error(`unsupported filter ${op}`);
+  };
+  for (const [m, ...args] of calls) {
+    if (m === "eq" || m === "gte" || m === "is") parts.push(cond(args[0] as string, m, args[1]));
+    else if (m === "or") {
+      // e.g. due_at.gte."2026-11-04T07:30:00.000Z",completed_at.is.null
+      const alts = (args[0] as string).split(/,(?=[a-z_]+\.)/).map((t) => {
+        const [, col, op, raw] = /^([a-z_]+)\.([a-z]+)\.(.*)$/.exec(t) ?? [];
+        return cond(col, op, raw === "null" ? null : raw.replace(/^"|"$/g, ""));
+      });
+      parts.push(`(${alts.join(" or ")})`);
+    } else if (!["from", "select", "order"].includes(m)) throw new Error(`unsupported call ${m}`);
+  }
+  return { where: parts.join(" and "), values };
+}
+
+test("listAssignments' own recorded filters, replayed as SQL as the student, skip a hidden incomplete row and keep the embed", async () => {
   const visible = await seedClassroomAssignment();
-  const hidden = await seedClassroomAssignment({ hidden: true });
+  const hidden = await seedClassroomAssignment({ hidden: true }); // incomplete (completed_at null) but hidden
   const calls: [string, ...unknown[]][] = [];
   const recorder = {
     from: (table: string) => {
@@ -198,16 +225,18 @@ test("the assignments query shape skips a hidden incomplete row (hidden_at is nu
     dueFrom: "2026-11-04T07:30:00.000Z",
     includeIncompleteBefore: true,
   });
-  expect(calls).toContainEqual(["is", "hidden_at", null]);
-  const select = calls.find(([m]) => m === "select");
-  expect(String(select?.[1])).toContain("classroom_items(link)");
+  // The recorded filter list is pinned exactly, so drift in the repo shows up here.
+  expect(calls.filter(([m]) => ["eq", "is", "gte", "or"].includes(m))).toEqual([
+    ["eq", "user_id", a],
+    ["is", "hidden_at", null],
+    ["or", 'due_at.gte."2026-11-04T07:30:00.000Z",completed_at.is.null'],
+  ]);
+  expect(String(calls.find(([m]) => m === "select")?.[1])).toContain("classroom_items(link)");
 
-  // The same filter the repo sent, as the student against the real DB.
+  // The recorded calls, translated mechanically to SQL and run as the student against the real DB.
+  const { where, values } = filtersToSql(calls);
   await asUser(db, a);
-  const { rows } = await db.query<{ id: string }>(
-    "select id from assignments where user_id = $1 and hidden_at is null and (due_at >= $2 or completed_at is null) order by id",
-    [a, "2026-11-04T07:30:00.000Z"],
-  );
+  const { rows } = await db.query<{ id: string }>(`select id from assignments where ${where} order by id`, values);
   await resetRole(db);
   expect(rows.map((r) => r.id)).toEqual([visible]);
   expect(rows.map((r) => r.id)).not.toContain(hidden);

@@ -102,11 +102,11 @@ export async function editAssignment(
   raw: RawAssignment,
   ctx: PlannerContext,
 ): Promise<Result<Assignment, AssignmentValidationError | "NOT_FOUND" | "READ_ONLY">> {
-  const v = validateAssignment(raw, resolveTimeZone(ctx.timeZone));
-  if (!v.ok) return v;
   const current = await repo.getAssignment(userId, id);
   if (!current) return { ok: false, error: "NOT_FOUND" };
   if (current.source === "classroom") return { ok: false, error: "READ_ONLY" };
+  const v = validateAssignment(raw, resolveTimeZone(ctx.timeZone));
+  if (!v.ok) return v;
   return found(await repo.updateAssignment(userId, id, v.value));
 }
 

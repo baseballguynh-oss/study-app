@@ -190,6 +190,12 @@ test("editAssignment on a classroom assignment is READ_ONLY and changes nothing"
   expect(state.assignments[0]).toMatchObject({ title: "Synced essay", dueAt: "2026-12-10T23:59:00.000Z" });
 });
 
+test("editAssignment on a classroom assignment is READ_ONLY even with invalid input", async () => {
+  const { repo } = fakePlannerRepo({ assignments: [classroomAssignment()] });
+  const bad = { ...asg, title: " ", dueDate: "2026-02-30" };
+  expect(await svc.editAssignment(repo, ME, classroomAssignment().id, bad, LA)).toEqual({ ok: false, error: "READ_ONLY" });
+});
+
 test("editAssignment on a missing or foreign assignment stays NOT_FOUND", async () => {
   const { repo } = fakePlannerRepo({ assignments: [classroomAssignment({ userId: OTHER })] });
   const nf = { ok: false, error: "NOT_FOUND" };
