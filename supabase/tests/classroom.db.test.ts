@@ -242,6 +242,34 @@ describe("synced assignments and detected tests", () => {
     await db.query("insert into tests(user_id,title,test_date) values ($1,'M1','2026-12-20'),($1,'M2','2026-12-21')", [a]);
   });
 
+  test("the service role can upsert on source_item_id with no predicate", async () => {
+    const { id, courseId, itemId } = await addClassroomAssignment(a);
+    await asService(db);
+    const up = await db.query(
+      "insert into assignments(user_id,title,due_at,source,course_id,source_item_id) values ($1,'Essay v2','2026-12-11T12:00:00Z','classroom',$2,$3) on conflict (source_item_id) do update set title = excluded.title, due_at = excluded.due_at returning id",
+      [a, courseId, itemId],
+    );
+    expect(up.rows).toEqual([{ id }]);
+    expect((await db.query("select title from assignments where source_item_id=$1", [itemId])).rows).toEqual([
+      { title: "Essay v2" },
+    ]);
+    const upsertTest = (title: string) =>
+      db.query(
+        "insert into tests(user_id,title,test_date,status,source,course_id,source_item_id) values ($1,$2,'2026-12-12','candidate','detected',$3,$4) on conflict (source_item_id) do update set title = excluded.title returning id",
+        [a, title, courseId, itemId],
+      );
+    const first = (await upsertTest("Unit 3")).rows[0].id;
+    expect((await upsertTest("Unit 3 test")).rows[0].id).toBe(first);
+    expect((await db.query("select title from tests where source_item_id=$1", [itemId])).rows).toEqual([
+      { title: "Unit 3 test" },
+    ]);
+    // Many rows may have no source item.
+    await db.query(
+      "insert into assignments(user_id,title,due_at) values ($1,'M1',now()),($1,'M2',now())",
+      [a],
+    );
+  });
+
   test("deleting a course or item keeps the assignment and test, unlinked", async () => {
     const { id, courseId, itemId } = await addClassroomAssignment(a);
     await db.query(
@@ -317,26 +345,68 @@ describe("sync lease", () => {
 });
 
 describe("background AI budget", () => {
-  const reserve = async (user: string, now = NOW, cap = 2, budget = 1000) =>
-    (await db.query("select reserve_background_parse($1,$2,$3,$4) r", [user, cap, budget, now])).rows[0].r;
-  const record = (user: string, input: number, output: number, cost: number, now = NOW) =>
-    db.query("select record_background_ai($1,$2,$3,$4,$5)", [user, input, output, cost, now]);
-
-  test("per-user cap, global budget and the UTC day", async () => {
-    expect([await reserve(a), await reserve(a), await reserve(a)]).toEqual(["ok", "ok", "user_cap"]);
-    expect(await reserve(b)).toBe("ok");
-    await record(a, 100, 10, 600);
-    expect(await reserve(b)).toBe("ok");
-    await record(b, 100, 10, 400, "2026-12-05T23:59:00Z");
-    expect(await reserve(b)).toBe("global_cap");
-    expect(await reserve(await insertUser(db))).toBe("global_cap");
-    expect(await reserve(a, "2026-12-06T00:00:00Z")).toBe("ok");
-    const rows = (
-      await db.query("select parses, input_tokens, output_tokens, cost_micro_usd from background_ai_usage where user_id=$1 order by usage_date", [a])
+  const reserve = async (user: string, opts: { now?: string; cap?: number; budget?: number; estimate?: number } = {}) =>
+    (
+      await db.query("select reserve_background_parse($1,$2,$3,$4,$5) r", [
+        user,
+        opts.cap ?? 2,
+        opts.budget ?? 1000,
+        opts.estimate ?? 100,
+        opts.now ?? NOW,
+      ])
+    ).rows[0].r;
+  const record = (user: string, input: number, output: number, cost: number, reserved: number, now = NOW) =>
+    db.query("select record_background_ai($1,$2,$3,$4,$5,$6)", [user, input, output, cost, reserved, now]);
+  const usage = async (user: string) =>
+    (
+      await db.query(
+        "select usage_date::text d, parses, input_tokens, output_tokens, cost_micro_usd from background_ai_usage where user_id=$1 order by usage_date",
+        [user],
+      )
     ).rows;
-    expect(rows).toEqual([
-      { parses: 2, input_tokens: "100", output_tokens: "10", cost_micro_usd: "600" },
-      { parses: 1, input_tokens: "0", output_tokens: "0", cost_micro_usd: "0" },
+  const totalToday = async () =>
+    (await db.query("select coalesce(sum(cost_micro_usd),0)::int n from background_ai_usage where usage_date='2026-12-05'")).rows[0]
+      .n;
+
+  test("per-user cap and the reservation estimate", async () => {
+    expect([await reserve(a), await reserve(a), await reserve(a)]).toEqual(["ok", "ok", "user_cap"]);
+    expect(await usage(a)).toEqual([
+      { d: "2026-12-05", parses: 2, input_tokens: "0", output_tokens: "0", cost_micro_usd: "200" },
+    ]);
+  });
+
+  test("the global budget counts reserved estimates and blocks every user", async () => {
+    expect(await reserve(a, { estimate: 400 })).toBe("ok");
+    expect(await reserve(b, { estimate: 600 })).toBe("ok"); // total exactly 1000: allowed
+    expect(await reserve(b, { estimate: 1 })).toBe("global_cap");
+    expect(await reserve(await insertUser(db), { estimate: 1 })).toBe("global_cap");
+    // A refused reservation records nothing.
+    expect((await usage(b))[0]).toMatchObject({ parses: 1, cost_micro_usd: "600" });
+  });
+
+  test("reconciliation lowers or raises the day's total", async () => {
+    await reserve(a, { estimate: 500 });
+    await reserve(b, { estimate: 500 });
+    expect(await reserve(a, { estimate: 1 })).toBe("global_cap");
+    await record(a, 100, 10, 200, 500); // cheaper than reserved: frees 300
+    expect(await totalToday()).toBe(700);
+    expect(await reserve(a, { estimate: 300 })).toBe("ok");
+    expect(await totalToday()).toBe(1000);
+    await record(b, 100, 10, 650, 500, "2026-12-05T23:59:00Z"); // dearer than reserved: +150
+    expect(await totalToday()).toBe(1150);
+    expect(await usage(a)).toEqual([
+      { d: "2026-12-05", parses: 2, input_tokens: "100", output_tokens: "10", cost_micro_usd: "500" },
+    ]);
+  });
+
+  test("the next UTC day starts fresh", async () => {
+    expect(await reserve(a, { estimate: 1000 })).toBe("ok");
+    expect(await reserve(a, { estimate: 1 })).toBe("global_cap");
+    expect(await reserve(a, { estimate: 1, now: "2026-12-05T23:59:59Z" })).toBe("global_cap");
+    expect(await reserve(a, { estimate: 1, now: "2026-12-06T00:00:00Z" })).toBe("ok");
+    expect((await usage(a)).map((r) => [r.d, r.parses, r.cost_micro_usd])).toEqual([
+      ["2026-12-05", 1, "1000"],
+      ["2026-12-06", 1, "1"],
     ]);
   });
 
@@ -344,18 +414,36 @@ describe("background AI budget", () => {
     const clients = await Promise.all(Array.from({ length: 10 }, () => connectSameDb(db)));
     extra.push(...clients);
     const res = await Promise.all(
-      clients.map((c) => c.query("select reserve_background_parse($1,3,1000,$2) r", [a, NOW])),
+      clients.map((c) => c.query("select reserve_background_parse($1,3,1000000,1,$2) r", [a, NOW])),
     );
     expect(res.filter((r) => r.rows[0].r === "ok").length).toBe(3);
   });
 
+  test("concurrent reservations never exceed the global budget", async () => {
+    const users = await Promise.all(Array.from({ length: 10 }, () => insertUser(db)));
+    const clients = await Promise.all(users.map(() => connectSameDb(db)));
+    extra.push(...clients);
+    const E = 250;
+    const res = await Promise.all(
+      clients.map((c, i) => c.query("select reserve_background_parse($1,5,$2,$3,$4) r", [users[i], 3 * E, E, NOW])),
+    );
+    expect(res.filter((r) => r.rows[0].r === "ok").length).toBe(3);
+    expect(res.filter((r) => r.rows[0].r === "global_cap").length).toBe(7);
+    expect(await totalToday()).toBe(3 * E);
+  });
+
+  test("reserve_background_parse rejects a negative estimate", async () => {
+    await expect(reserve(a, { estimate: -1 })).rejects.toThrow();
+    expect(await usage(a)).toEqual([]);
+  });
+
   test("record_background_ai adds tokens to ai_usage but not messages", async () => {
     await db.query("select record_ai_message($1,10,20,$2)", [a, NOW]);
-    await record(a, 5, 7, 3);
+    await record(a, 5, 7, 3, 0);
     expect((await db.query("select messages, input_tokens, output_tokens from ai_usage where user_id=$1", [a])).rows).toEqual([
       { messages: 1, input_tokens: "15", output_tokens: "27" },
     ]);
-    await record(b, 5, 7, 3);
+    await record(b, 5, 7, 3, 0);
     expect((await db.query("select messages, input_tokens, output_tokens from ai_usage where user_id=$1", [b])).rows).toEqual([
       { messages: 0, input_tokens: "5", output_tokens: "7" },
     ]);
@@ -365,10 +453,12 @@ describe("background AI budget", () => {
   });
 
   test("record_background_ai rejects negative values", async () => {
-    await expect(record(a, -1, 0, 0)).rejects.toThrow();
-    await expect(record(a, 0, -1, 0)).rejects.toThrow();
-    await expect(record(a, 0, 0, -1)).rejects.toThrow();
+    await expect(record(a, -1, 0, 0, 0)).rejects.toThrow();
+    await expect(record(a, 0, -1, 0, 0)).rejects.toThrow();
+    await expect(record(a, 0, 0, -1, 0)).rejects.toThrow();
+    await expect(record(a, 0, 0, 0, -1)).rejects.toThrow();
     expect((await db.query("select count(*)::int n from background_ai_usage")).rows[0].n).toBe(0);
+    expect((await db.query("select count(*)::int n from ai_usage")).rows[0].n).toBe(0);
   });
 });
 
@@ -379,15 +469,15 @@ test("students and anon cannot call the classroom functions or read the budget",
     const calls = [
       () => db.query("select claim_sync_batch(5, now())"),
       () => db.query("select claim_user_sync($1, '1 minute', now())", [a]),
-      () => db.query("select reserve_background_parse($1, 2, 1000, now())", [a]),
-      () => db.query("select record_background_ai($1, 1, 1, 1, now())", [a]),
+      () => db.query("select reserve_background_parse($1, 2, 1000, 1, now())", [a]),
+      () => db.query("select record_background_ai($1, 1, 1, 1, 1, now())", [a]),
       () => db.query("select * from background_ai_usage"),
     ];
     for (const c of calls) await expect(c()).rejects.toMatchObject({ code: "42501" });
   }
   await asService(db);
   expect((await db.query("select claim_user_sync($1, '1 minute', now()) ok", [a])).rows[0].ok).toBe(true);
-  expect((await db.query("select reserve_background_parse($1, 2, 1000, now()) r", [a])).rows[0].r).toBe("ok");
-  await db.query("select record_background_ai($1, 1, 1, 1, now())", [a]);
+  expect((await db.query("select reserve_background_parse($1, 2, 1000, 1, now()) r", [a])).rows[0].r).toBe("ok");
+  await db.query("select record_background_ai($1, 1, 1, 1, 1, now())", [a]);
   await db.query("select claim_sync_batch(5, now())");
 });
