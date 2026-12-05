@@ -1,5 +1,6 @@
-import { isUuid } from "./ids";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isUuid } from "@/lib/ids";
+import { check, isRlsDenied, iso } from "@/lib/supabase/errors";
 import type { Card, CardState, Deck, DeckSummary, ReviewOutcome, StudyRepo } from "./types";
 
 type CardRow = {
@@ -23,9 +24,6 @@ const CARD_COLUMNS =
   "id, deck_id, front, back, due, stability, difficulty, scheduled_days, learning_steps, reps, lapses, state, last_review";
 const DECK_COLUMNS = "id, title, test_id";
 
-// Postgres returns timestamptz as "2026-12-04T12:10:00+00:00"; normalize to the same ISO form the scheduler uses.
-const iso = (s: string) => new Date(s).toISOString();
-
 function cardFromDb(r: CardRow): Card {
   return {
     id: r.id,
@@ -45,18 +43,6 @@ function cardFromDb(r: CardRow): Card {
 }
 
 const deckFromDb = (r: DeckRow): Deck => ({ id: r.id, title: r.title, testId: r.test_id });
-
-function check(error: { message: string; code?: string } | null, what: string): void {
-  if (error) {
-    throw Object.assign(new Error(`${what} failed${error.code ? ` (${error.code})` : ""}: ${error.message}`), {
-      code: error.code,
-    });
-  }
-}
-
-/** Postgres insufficient_privilege: what a row-level-security check reports when it rejects a write. */
-const RLS_DENIED = "42501";
-const isDenied = (error: { code?: string } | null) => error?.code === RLS_DENIED;
 
 /** The one privileged call the repo needs: record_review, which only the service role may execute. */
 export type RecordReviewRpc = (args: {
@@ -119,7 +105,7 @@ export function supabaseStudyRepo(userClient: SupabaseClient, recordReviewRpc: R
         .insert({ user_id: userId, title: input.title, test_id: input.testId })
         .select(DECK_COLUMNS)
         .single();
-      if (isDenied(error)) return null;
+      if (isRlsDenied(error)) return null;
       check(error, "createDeck");
       return deckFromDb(data as DeckRow);
     },
@@ -133,7 +119,7 @@ export function supabaseStudyRepo(userClient: SupabaseClient, recordReviewRpc: R
         .eq("user_id", userId)
         .select(DECK_COLUMNS)
         .maybeSingle();
-      if (isDenied(error)) return null;
+      if (isRlsDenied(error)) return null;
       check(error, "updateDeck");
       return data ? deckFromDb(data as DeckRow) : null;
     },
@@ -161,7 +147,7 @@ export function supabaseStudyRepo(userClient: SupabaseClient, recordReviewRpc: R
         .insert({ deck_id: deckId, user_id: userId, front: input.front, back: input.back })
         .select(CARD_COLUMNS)
         .single();
-      if (isDenied(error)) return null; // the deck is not the student's
+      if (isRlsDenied(error)) return null; // the deck is not the student's
       check(error, "addCard");
       return cardFromDb(data as CardRow);
     },

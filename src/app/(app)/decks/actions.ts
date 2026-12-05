@@ -1,34 +1,19 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect, unstable_rethrow } from "next/navigation";
+import { redirect } from "next/navigation";
+import { formText as text, type FormState } from "@/lib/actions/form-state";
+import { guarded } from "@/lib/actions/guarded";
 import { requireStudent } from "@/lib/auth/page-access";
 import { STUDY_MESSAGES, type StudyErrorCode } from "@/lib/study/inputs";
 import * as service from "@/lib/study/service";
 import { getStudyRepo } from "@/lib/study/server";
 
-export type FormState = { error: string | null };
-
-const text = (formData: FormData, name: string) => String(formData.get(name) ?? "");
 const fail = (code: StudyErrorCode): FormState => ({ error: STUDY_MESSAGES[code] });
 
 const repo = getStudyRepo;
 
-/**
- * Runs the repo-backed part of an action. An unexpected throw becomes a generic form error; the log carries the
- * action name and the Postgres error code only (never a message, card text, titles or user ids). Next.js control flow
- * (redirect, not-found) is rethrown. Keep redirect() itself outside the callback.
- */
-async function guarded<T>(name: string, run: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; state: FormState }> {
-  try {
-    return { ok: true, value: await run() };
-  } catch (err) {
-    unstable_rethrow(err);
-    const code = (err as { code?: unknown } | null)?.code;
-    console.error("[decks-action]", name, typeof code === "string" ? code : "unknown");
-    return { ok: false, state: fail("UNEXPECTED") };
-  }
-}
+const guard = <T>(name: string, run: () => Promise<T>) => guarded("decks-action", name, run);
 
 // Deck lists and the deck page both show counts, so every change refreshes the whole /decks tree. The dashboard's
 // "Cards to review" lists decks too. (gradeCardAction deliberately revalidates nothing.)
@@ -39,7 +24,7 @@ function refresh() {
 
 export async function createDeckAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const userId = await requireStudent();
-  const r = await guarded("createDeck", async () =>
+  const r = await guard("createDeck", async () =>
     service.createDeck(await repo(), userId, { title: text(formData, "title"), testId: text(formData, "testId") || null }),
   );
   if (!r.ok) return r.state;
@@ -50,7 +35,7 @@ export async function createDeckAction(_prev: FormState, formData: FormData): Pr
 
 export async function updateDeckAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const userId = await requireStudent();
-  const r = await guarded("updateDeck", async () =>
+  const r = await guard("updateDeck", async () =>
     service.updateDeck(await repo(), userId, text(formData, "deckId"), {
       title: text(formData, "title"),
       testId: text(formData, "testId") || null,
@@ -64,7 +49,7 @@ export async function updateDeckAction(_prev: FormState, formData: FormData): Pr
 
 export async function deleteDeckAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const userId = await requireStudent();
-  const r = await guarded("deleteDeck", async () => service.deleteDeck(await repo(), userId, text(formData, "deckId")));
+  const r = await guard("deleteDeck", async () => service.deleteDeck(await repo(), userId, text(formData, "deckId")));
   if (!r.ok) return r.state;
   if (!r.value.ok) return fail(r.value.error);
   refresh();
@@ -73,7 +58,7 @@ export async function deleteDeckAction(_prev: FormState, formData: FormData): Pr
 
 export async function addCardAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const userId = await requireStudent();
-  const r = await guarded("addCard", async () =>
+  const r = await guard("addCard", async () =>
     service.addCard(await repo(), userId, text(formData, "deckId"), {
       front: text(formData, "front"),
       back: text(formData, "back"),
@@ -87,7 +72,7 @@ export async function addCardAction(_prev: FormState, formData: FormData): Promi
 
 export async function updateCardAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const userId = await requireStudent();
-  const r = await guarded("updateCard", async () =>
+  const r = await guard("updateCard", async () =>
     service.updateCard(await repo(), userId, text(formData, "cardId"), {
       front: text(formData, "front"),
       back: text(formData, "back"),
@@ -101,7 +86,7 @@ export async function updateCardAction(_prev: FormState, formData: FormData): Pr
 
 export async function deleteCardAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const userId = await requireStudent();
-  const r = await guarded("deleteCard", async () => service.deleteCard(await repo(), userId, text(formData, "cardId")));
+  const r = await guard("deleteCard", async () => service.deleteCard(await repo(), userId, text(formData, "cardId")));
   if (!r.ok) return r.state;
   if (!r.value.ok) return fail(r.value.error);
   refresh();

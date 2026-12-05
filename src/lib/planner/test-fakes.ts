@@ -1,4 +1,4 @@
-import { isUuid } from "@/lib/study/ids";
+import { isUuid } from "@/lib/ids";
 import type { Assignment, PlannerRepo, PlannerTest } from "./types";
 
 type FakeTest = PlannerTest & { userId: string };

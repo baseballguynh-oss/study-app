@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isUuid } from "@/lib/study/ids";
+import { isUuid } from "@/lib/ids";
+import { check, isRlsDenied, iso } from "@/lib/supabase/errors";
 import type { Assignment, AssignmentInput, PlannerRepo, PlannerTest, TestInput, TestStatus } from "./types";
 
 type TestRow = {
@@ -23,9 +24,6 @@ type AssignmentRow = {
 const TEST_COLUMNS = "id, title, test_date, course_label, status, source, confidence";
 const ASSIGNMENT_COLUMNS = "id, title, due_at, course_label, completed_at, source";
 
-// Postgres returns timestamptz as "2026-12-04T12:10:00+00:00"; normalize to ISO.
-const iso = (s: string) => new Date(s).toISOString();
-
 const testFromDb = (r: TestRow): PlannerTest => ({
   id: r.id,
   title: r.title,
@@ -44,18 +42,6 @@ const assignmentFromDb = (r: AssignmentRow): Assignment => ({
   source: r.source,
 });
 
-function check(error: { message: string; code?: string } | null, what: string): void {
-  if (error) {
-    throw Object.assign(new Error(`${what} failed${error.code ? ` (${error.code})` : ""}: ${error.message}`), {
-      code: error.code,
-    });
-  }
-}
-
-/** Postgres insufficient_privilege: what a row-level-security check reports when it rejects a write. */
-const RLS_DENIED = "42501";
-const isDenied = (error: { code?: string } | null) => error?.code === RLS_DENIED;
-
 /**
  * Planner persistence, run as the student (RLS applies). Every query also filters user_id. Every unexpected
  * database error throws; a non-uuid id reads as not found without querying. An update that RLS rejects (for
@@ -71,7 +57,7 @@ export function supabasePlannerRepo(userClient: SupabaseClient): PlannerRepo {
       .eq("user_id", userId)
       .select(TEST_COLUMNS)
       .maybeSingle();
-    if (isDenied(error)) return null;
+    if (isRlsDenied(error)) return null;
     check(error, what);
     return data ? testFromDb(data as TestRow) : null;
   };

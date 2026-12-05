@@ -1,3 +1,4 @@
+import type { Result } from "@/lib/result";
 import { localDateOf, resolveTimeZone } from "@/lib/time/local";
 import {
   validateAssignment,
@@ -9,13 +10,11 @@ import {
 } from "./inputs";
 import type { Assignment, PlannerRepo, PlannerTest } from "./types";
 
-export type ServiceResult<T, E extends string> = { ok: true; value: T } | { ok: false; error: E };
-
 /** `timeZone` is the student's profile zone (an invalid or empty one reads as UTC); `now` is the request time. */
 export type PlannerContext = { timeZone: string; now: Date };
 
 const todayOf = (ctx: PlannerContext) => localDateOf(ctx.now, resolveTimeZone(ctx.timeZone));
-const found = <T>(row: T | null): ServiceResult<T, "NOT_FOUND"> =>
+const found = <T>(row: T | null): Result<T, "NOT_FOUND"> =>
   row ? { ok: true, value: row } : { ok: false, error: "NOT_FOUND" };
 
 type RawTest = { title: string; testDate: string; courseLabel: string };
@@ -26,7 +25,7 @@ export async function addTest(
   userId: string,
   raw: RawTest,
   ctx: PlannerContext,
-): Promise<ServiceResult<PlannerTest, TestValidationError>> {
+): Promise<Result<PlannerTest, TestValidationError>> {
   const v = validateTest(raw, todayOf(ctx));
   if (!v.ok) return v;
   return { ok: true, value: await repo.createTest(userId, v.value) };
@@ -38,7 +37,7 @@ export async function editTest(
   id: string,
   raw: RawTest,
   ctx: PlannerContext,
-): Promise<ServiceResult<PlannerTest, TestValidationError | "NOT_FOUND">> {
+): Promise<Result<PlannerTest, TestValidationError | "NOT_FOUND">> {
   const v = validateTest(raw, todayOf(ctx));
   if (!v.ok) return v;
   return found(await repo.updateTest(userId, id, v.value));
@@ -54,7 +53,7 @@ export async function confirmTest(
   id: string,
   newDate: string | null,
   ctx: PlannerContext,
-): Promise<ServiceResult<PlannerTest, DateError | "NOT_FOUND">> {
+): Promise<Result<PlannerTest, DateError | "NOT_FOUND">> {
   if (newDate === null) return found(await repo.setTestStatus(userId, id, "confirmed"));
   const v = validateTestDate(newDate, todayOf(ctx));
   if (!v.ok) return v;
@@ -65,11 +64,11 @@ export async function dismissTest(
   repo: PlannerRepo,
   userId: string,
   id: string,
-): Promise<ServiceResult<PlannerTest, "NOT_FOUND">> {
+): Promise<Result<PlannerTest, "NOT_FOUND">> {
   return found(await repo.setTestStatus(userId, id, "dismissed"));
 }
 
-export async function deleteTest(repo: PlannerRepo, userId: string, id: string): Promise<ServiceResult<true, "NOT_FOUND">> {
+export async function deleteTest(repo: PlannerRepo, userId: string, id: string): Promise<Result<true, "NOT_FOUND">> {
   return (await repo.deleteTest(userId, id)) ? { ok: true, value: true } : { ok: false, error: "NOT_FOUND" };
 }
 
@@ -78,7 +77,7 @@ export async function addAssignment(
   userId: string,
   raw: RawAssignment,
   ctx: PlannerContext,
-): Promise<ServiceResult<Assignment, AssignmentValidationError>> {
+): Promise<Result<Assignment, AssignmentValidationError>> {
   const v = validateAssignment(raw, resolveTimeZone(ctx.timeZone));
   if (!v.ok) return v;
   return { ok: true, value: await repo.createAssignment(userId, v.value) };
@@ -90,7 +89,7 @@ export async function editAssignment(
   id: string,
   raw: RawAssignment,
   ctx: PlannerContext,
-): Promise<ServiceResult<Assignment, AssignmentValidationError | "NOT_FOUND">> {
+): Promise<Result<Assignment, AssignmentValidationError | "NOT_FOUND">> {
   const v = validateAssignment(raw, resolveTimeZone(ctx.timeZone));
   if (!v.ok) return v;
   return found(await repo.updateAssignment(userId, id, v.value));
@@ -102,7 +101,7 @@ export async function setAssignmentDone(
   id: string,
   done: boolean,
   ctx: PlannerContext,
-): Promise<ServiceResult<Assignment, "NOT_FOUND">> {
+): Promise<Result<Assignment, "NOT_FOUND">> {
   return found(await repo.setAssignmentCompleted(userId, id, done ? ctx.now.toISOString() : null));
 }
 
@@ -110,6 +109,6 @@ export async function deleteAssignment(
   repo: PlannerRepo,
   userId: string,
   id: string,
-): Promise<ServiceResult<true, "NOT_FOUND">> {
+): Promise<Result<true, "NOT_FOUND">> {
   return (await repo.deleteAssignment(userId, id)) ? { ok: true, value: true } : { ok: false, error: "NOT_FOUND" };
 }

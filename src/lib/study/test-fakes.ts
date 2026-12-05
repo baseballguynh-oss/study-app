@@ -1,4 +1,4 @@
-import { isUuid } from "./ids";
+import { isUuid } from "@/lib/ids";
 import type { Card, CardSchedule, Deck, DeckSummary, ReviewLogEntry, ReviewOutcome, StudyRepo } from "./types";
 
 type FakeTest = { id: string; userId: string };

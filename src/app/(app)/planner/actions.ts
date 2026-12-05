@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { unstable_rethrow } from "next/navigation";
+import { formText as text, type FormState } from "@/lib/actions/form-state";
+import { guarded } from "@/lib/actions/guarded";
 import { requireStudent } from "@/lib/auth/page-access";
 import { PLANNER_MESSAGES, type PlannerErrorCode } from "@/lib/planner/inputs";
 import { getPlannerRepo } from "@/lib/planner/server";
@@ -10,26 +11,9 @@ import type { PlannerContext } from "@/lib/planner/service";
 import { getStudentTimeZone } from "@/lib/profile/student-time-zone";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
-export type FormState = { error: string | null };
-
-const text = (formData: FormData, name: string) => String(formData.get(name) ?? "");
 const fail = (code: PlannerErrorCode): FormState => ({ error: PLANNER_MESSAGES[code] });
 
-/**
- * Runs the repo-backed part of an action. An unexpected throw becomes a generic form error; the log carries the
- * action name and the Postgres error code only (never a message, titles, dates or user ids). Next.js control flow
- * (redirect, not-found) is rethrown. Keep redirect() itself outside the callback.
- */
-async function guarded<T>(name: string, run: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; state: FormState }> {
-  try {
-    return { ok: true, value: await run() };
-  } catch (err) {
-    unstable_rethrow(err);
-    const code = (err as { code?: unknown } | null)?.code;
-    console.error("[planner-action]", name, typeof code === "string" ? code : "unknown");
-    return { ok: false, state: fail("UNEXPECTED") };
-  }
-}
+const guard = <T>(name: string, run: () => Promise<T>) => guarded("planner-action", name, run);
 
 async function context(userId: string): Promise<PlannerContext> {
   const timeZone = await getStudentTimeZone(await createSupabaseServerClient(), userId);
@@ -47,7 +31,7 @@ type Outcome = { ok: true } | { ok: false; error: PlannerErrorCode };
 
 /** The shared tail of every action: run the service call under the guard, map its error, refresh, report success. */
 async function run(name: string, includeDecks: boolean, call: () => Promise<Outcome>): Promise<FormState> {
-  const r = await guarded(name, call);
+  const r = await guard(name, call);
   if (!r.ok) return r.state;
   if (!r.value.ok) return fail(r.value.error);
   refresh(includeDecks);
