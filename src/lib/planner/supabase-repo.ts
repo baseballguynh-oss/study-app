@@ -145,7 +145,7 @@ export function supabasePlannerRepo(userClient: SupabaseClient): PlannerRepo {
       const from = iso(dueFrom);
       const base = userClient.from("assignments").select(ASSIGNMENT_COLUMNS).eq("user_id", userId);
       const { data, error } = await (includeIncompleteBefore
-        ? base.or(`due_at.gte.${from},completed_at.is.null`)
+        ? base.or(`due_at.gte."${from}",completed_at.is.null`)
         : base.gte("due_at", from))
         .order("due_at", { ascending: true })
         .order("id", { ascending: true });

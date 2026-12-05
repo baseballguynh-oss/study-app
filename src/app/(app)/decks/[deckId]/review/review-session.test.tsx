@@ -6,7 +6,10 @@ import type { Card } from "@/lib/study/types";
 const toast = vi.fn();
 vi.mock("sonner", () => ({ toast: (...a: unknown[]) => toast(...a) }));
 
-import { ReviewSession } from "./review-session";
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+
+import { ReviewSession, ReviewSessionWithRefresh } from "./review-session";
 
 const mk = (n: number, reps = 0): Card => ({
   id: `c${n}`,
@@ -130,13 +133,32 @@ test("finishing the batch asks for more", async () => {
   expect(onBatchDone).toHaveBeenCalledTimes(1);
 });
 
-test("a new batch restarts from the first card", async () => {
-  const { view, props } = setup();
+const wrapperBase = {
+  deckId: "d1",
+  deckTitle: "Spanish",
+  nextDueAt: null,
+  timeZone: "UTC",
+  grade: vi.fn(async () => "recorded" as const),
+};
+
+async function gradeFirstCard() {
   await userEvent.click(screen.getByRole("button", { name: "Show answer" }));
   await userEvent.click(screen.getByRole("button", { name: "Good" }));
   expect(await screen.findByText("front 2")).toBeInTheDocument();
-  view.rerender(<ReviewSession {...props} cards={[mk(5), mk(6)]} />);
+}
+
+test("a new batch of different cards restarts from the first card", async () => {
+  const view = render(<ReviewSessionWithRefresh {...wrapperBase} cards={[mk(1), mk(2)]} />);
+  await gradeFirstCard();
+  view.rerender(<ReviewSessionWithRefresh {...wrapperBase} cards={[mk(5), mk(6)]} />);
   expect(screen.getByText("front 5")).toBeInTheDocument();
+});
+
+test("a refresh returning the same ids with new reps still restarts the batch", async () => {
+  const view = render(<ReviewSessionWithRefresh {...wrapperBase} cards={[mk(1), mk(2)]} />);
+  await gradeFirstCard();
+  view.rerender(<ReviewSessionWithRefresh {...wrapperBase} cards={[mk(1, 1), mk(2, 1)]} />);
+  expect(screen.getByText("front 1")).toBeInTheDocument();
 });
 
 test("empty state with a next due date", () => {

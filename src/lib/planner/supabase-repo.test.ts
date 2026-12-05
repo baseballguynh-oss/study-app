@@ -73,7 +73,7 @@ test("listAssignments filters by user and dueFrom; includeIncompleteBefore adds 
   calls.length = 0;
   await r.listAssignments(U, { dueFrom: "2026-11-04T07:30:00.000Z", includeIncompleteBefore: true });
   expect(calls.filter(([m]) => m === "eq")).toEqual([["eq", "user_id", U]]);
-  expect(calls.filter(([m]) => m === "or")).toEqual([["or", "due_at.gte.2026-11-04T07:30:00.000Z,completed_at.is.null"]]);
+  expect(calls.filter(([m]) => m === "or")).toEqual([["or", 'due_at.gte."2026-11-04T07:30:00.000Z",completed_at.is.null']]);
   expect(calls.some(([m]) => m === "gte")).toBe(false);
 });
 

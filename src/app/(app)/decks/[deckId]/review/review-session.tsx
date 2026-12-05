@@ -39,10 +39,11 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable;
 }
 
-/** Thin wrapper: refreshes the route for the next batch, and restarts the session when the batch changes. */
+/** Thin wrapper: refreshes the route for the next batch, and remounts the session when the batch changes. */
 export function ReviewSessionWithRefresh(props: Omit<ReviewSessionProps, "onBatchDone">) {
   const router = useRouter();
-  return <ReviewSession key={props.cards.map((c) => c.id).join(",")} {...props} onBatchDone={() => router.refresh()} />;
+  // reps is part of the key: a refresh that returns the same ids with new reps is still a new batch.
+  return <ReviewSession key={props.cards.map((c) => `${c.id}:${c.reps}`).join(",")} {...props} onBatchDone={() => router.refresh()} />;
 }
 
 export function ReviewSession(props: ReviewSessionProps) {
@@ -52,17 +53,6 @@ export function ReviewSession(props: ReviewSessionProps) {
   const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
   const card = cards[index];
-
-  // A new batch always starts from the first card.
-  const batchKey = cards.map((c) => c.id).join(",");
-  const lastBatch = useRef(batchKey);
-  useEffect(() => {
-    if (lastBatch.current !== batchKey) {
-      lastBatch.current = batchKey;
-      setIndex(0);
-      setRevealed(false);
-    }
-  }, [batchKey]);
 
   const submit = useCallback(
     async (g: Grade) => {
