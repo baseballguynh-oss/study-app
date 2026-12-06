@@ -6,6 +6,7 @@ const LINKS = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/decks", label: "Decks" },
   { href: "/planner", label: "Tests & assignments" },
+  { href: "/settings/classroom", label: "Classroom" },
   { href: "/settings/billing", label: "Billing" },
 ];
 

@@ -187,6 +187,11 @@ export function fakeClassroomRepo(seed: Partial<FakeClassroomState> = {}): { rep
       if (!c) return null;
       return { userId: c.userId, sealedToken: c.sealedToken, scopes: [...c.scopes], status: c.status, lastSyncedAt: c.lastSyncedAt };
     },
+    async getConnectionStatus(userId) {
+      const c = state.connections.get(userId);
+      if (!c) return null;
+      return { status: c.status, lastSyncedAt: c.lastSyncedAt, lastError: c.lastError };
+    },
     async deleteConnection(userId) {
       state.connections.delete(userId);
     },

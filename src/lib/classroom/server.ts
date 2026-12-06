@@ -11,7 +11,11 @@ import { googleRedirectUri } from "./oauth";
 import { supabaseClassroomRepo } from "./supabase-repo";
 import type { ClassroomGateway, ClassroomRepo, TestDetector } from "./types";
 
-/** The classroom repo as the service role (RLS bypassed): only for the OAuth callback and the sync/parse jobs. */
+/**
+ * The classroom repo as the service role (RLS bypassed): for the OAuth callback, the sync/parse jobs, and the Classroom
+ * settings page and actions. Callers on a request path create it only after requireStudent() (or the same access gate)
+ * and pass that verified user id; the token-bearing getConnection stays server-side.
+ */
 export function getClassroomRepo(): ClassroomRepo {
   return supabaseClassroomRepo(createSupabaseAdminClient());
 }

@@ -61,6 +61,14 @@ export type Connection = {
   lastSyncedAt: string | null;
 };
 
+/** What the settings page may show: no token and no scopes. */
+export type ConnectionStatus = {
+  status: Connection["status"];
+  lastSyncedAt: string | null;
+  /** A short error code from the last failed sync, or null. */
+  lastError: string | null;
+};
+
 export type ItemUpsert = {
   kind: GItem["kind"];
   classroomId: string;
@@ -102,13 +110,17 @@ export type ParseStatus = "done" | "skipped" | "failed";
 export type ReserveResult = "ok" | "user_cap" | "global_cap";
 
 /**
- * Classroom persistence for the OAuth callback, sync and parse jobs. Runs as the service role (no RLS), so every
- * method that takes a userId scopes its writes to that user. Every database error throws (codes only in logs).
+ * Classroom persistence for the OAuth callback, the sync and parse jobs, and the Classroom settings page and actions.
+ * Runs as the service role (no RLS), so every method that takes a userId scopes its writes to that user. Every
+ * database error throws (codes only in logs).
  */
 export interface ClassroomRepo {
   /** Stores the sealed refresh token; (re)connecting makes the connection active and clears last_error and the lease. */
   saveConnection(userId: string, sealedToken: string, scopes: string[]): Promise<void>;
+  /** Includes the sealed token: server-side only (sync, disconnect), never for anything sent to the client. */
   getConnection(userId: string): Promise<Connection | null>;
+  /** The connection's status without the token, for the settings page. */
+  getConnectionStatus(userId: string): Promise<ConnectionStatus | null>;
   deleteConnection(userId: string): Promise<void>;
 
   /** Takes the 10-minute sync lease for up to `limit` due, active connections. */

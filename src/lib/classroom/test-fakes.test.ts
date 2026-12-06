@@ -57,12 +57,18 @@ describe("fakeClassroomRepo", () => {
     expect(await repo.claimUserSync(U, 60_000, later(5))).toBe(true);
     await repo.failSync(U, "INVALID_GRANT", true);
     expect((await repo.getConnection(U))?.status).toBe("needs_reconnect");
+    expect(await repo.getConnectionStatus(U)).toEqual({
+      status: "needs_reconnect",
+      lastSyncedAt: later(3).toISOString(),
+      lastError: "INVALID_GRANT",
+    });
     expect(await repo.claimSyncBatch(5, later(10_000))).toEqual([]); // inactive
     await repo.saveConnection(U, "sealed2", ["s"]); // reconnect clears the error and the back-off lease
     expect(state.connections.get(U)).toMatchObject({ status: "active", lastError: null, syncStartedAt: null });
     expect(await repo.claimUserSync(U, 0, later(6))).toBe(true);
     await repo.deleteConnection(U);
     expect(await repo.getConnection(U)).toBeNull();
+    expect(await repo.getConnectionStatus(U)).toBeNull();
   });
 
   it("courses deactivate when missing; items flag changed only when new or rehashed", async () => {

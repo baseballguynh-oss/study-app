@@ -192,6 +192,8 @@ describe("connections and the sync lease", () => {
     expect(await repo.claimUserSync(a, 0, NOW)).toBe(true);
     await repo.failSync(a, "INVALID_GRANT", true);
     expect(await connection(a)).toMatchObject({ status: "needs_reconnect", last_error: "INVALID_GRANT" });
+    expect(await repo.getConnectionStatus(a)).toEqual({ status: "needs_reconnect", lastSyncedAt: null, lastError: "INVALID_GRANT" });
+    expect(await repo.getConnectionStatus(b)).toBeNull();
     expect((await connection(a)).sync_started_at?.toISOString()).toBe(NOW.toISOString()); // kept as back-off
 
     // Reconnecting clears the error and the back-off lease, so the new connection can sync immediately.
@@ -202,6 +204,7 @@ describe("connections and the sync lease", () => {
 
     await repo.deleteConnection(a);
     expect(await repo.getConnection(a)).toBeNull();
+    expect(await repo.getConnectionStatus(a)).toBeNull();
   });
 
   test("failSync keeps the lease, releaseSync frees it, finishSync records the sync and clears lease and error", async () => {

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { check, iso } from "@/lib/supabase/errors";
-import type { ClassroomRepo, Connection, GItem, ItemUpsert, PendingItem, ReserveResult } from "./types";
+import type { ClassroomRepo, Connection, ConnectionStatus, GItem, ItemUpsert, PendingItem, ReserveResult } from "./types";
 
 type ConnectionRow = {
   user_id: string;
@@ -9,6 +9,7 @@ type ConnectionRow = {
   status: Connection["status"];
   last_synced_at: string | null;
 };
+type ConnectionStatusRow = { status: ConnectionStatus["status"]; last_synced_at: string | null; last_error: string | null };
 type PendingRow = {
   id: string;
   user_id: string;
@@ -24,6 +25,8 @@ type PendingRow = {
 };
 
 const CONNECTION_COLUMNS = "user_id, encrypted_refresh_token, scopes, status, last_synced_at";
+// Never the token: this read feeds the settings page.
+const CONNECTION_STATUS_COLUMNS = "status, last_synced_at, last_error";
 const PENDING_COLUMNS =
   "id, user_id, kind, title, body, due_at, posted_at, course_id, content_hash, parse_attempts, courses(name)";
 
@@ -81,6 +84,17 @@ export function supabaseClassroomRepo(admin: SupabaseClient): ClassroomRepo {
         status: r.status,
         lastSyncedAt: r.last_synced_at ? iso(r.last_synced_at) : null,
       };
+    },
+    async getConnectionStatus(userId) {
+      const { data, error } = await admin
+        .from("google_connections")
+        .select(CONNECTION_STATUS_COLUMNS)
+        .eq("user_id", userId)
+        .maybeSingle();
+      check(error, "getConnectionStatus");
+      if (!data) return null;
+      const r = data as ConnectionStatusRow;
+      return { status: r.status, lastSyncedAt: r.last_synced_at ? iso(r.last_synced_at) : null, lastError: r.last_error };
     },
     async deleteConnection(userId) {
       const { error } = await admin.from("google_connections").delete().eq("user_id", userId);

@@ -90,6 +90,27 @@ describe("connections", () => {
     expect(await repo.getConnection(U)).toBeNull();
   });
 
+  test("getConnectionStatus selects only status columns (never the token) and maps the row; a missing row is null", async () => {
+    const { repo, queries } = recorder([
+      ok({ status: "needs_reconnect", last_synced_at: "2026-12-05T10:00:00+00:00", last_error: "INVALID_GRANT" }),
+      ok({ status: "active", last_synced_at: null, last_error: null }),
+      ok(null),
+    ]);
+    expect(await repo.getConnectionStatus(U)).toEqual({
+      status: "needs_reconnect",
+      lastSyncedAt: "2026-12-05T10:00:00.000Z",
+      lastError: "INVALID_GRANT",
+    });
+    expect(queries[0]).toEqual([
+      ["from", "google_connections"],
+      ["select", "status, last_synced_at, last_error"],
+      ["eq", "user_id", U],
+      ["maybeSingle"],
+    ]);
+    expect(await repo.getConnectionStatus(U)).toEqual({ status: "active", lastSyncedAt: null, lastError: null });
+    expect(await repo.getConnectionStatus(U)).toBeNull();
+  });
+
   test("deleteConnection deletes the user's row", async () => {
     const { repo, queries } = recorder();
     await repo.deleteConnection(U);
