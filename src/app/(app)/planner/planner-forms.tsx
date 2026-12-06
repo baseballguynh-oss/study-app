@@ -1,18 +1,39 @@
 "use client";
 
-import { useActionState, useRef, type ReactNode } from "react";
+import { useActionState, useRef, type FormEvent, type ReactNode } from "react";
 import { ErrorText } from "@/components/forms/error-text";
 import { shortLabel } from "@/components/forms/short-label";
 import { useKeepOnError } from "@/components/forms/use-keep-on-error";
+import { ClassroomSource } from "@/components/planner/assignment-item";
 import { DoneCheckbox } from "@/components/planner/done-checkbox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { INITIAL_FORM_STATE, type FormAction } from "@/lib/actions/form-state";
 
-export type TestItem = { id: string; title: string; testDate: string; courseLabel: string | null };
-export type AssignmentItem = { id: string; title: string; courseLabel: string | null; completed: boolean };
+export type TestItem = {
+  id: string;
+  title: string;
+  testDate: string;
+  courseLabel: string | null;
+  /** A detected (Classroom) test is dismissed rather than deleted. Missing means manual. */
+  source?: "manual" | "detected";
+};
+export type AssignmentItem = {
+  id: string;
+  title: string;
+  courseLabel: string | null;
+  completed: boolean;
+  /** A Classroom assignment is read-only here and hidden rather than deleted. Missing means manual. */
+  source?: "manual" | "classroom";
+  link?: string | null;
+};
 
+const HIDE_CONFIRM = "Hide this assignment? It won't come back when Classroom syncs.";
+
+function confirmHide(e: FormEvent<HTMLFormElement>) {
+  if (!confirm(HIDE_CONFIRM)) e.preventDefault();
+}
 
 function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
   return (
@@ -134,6 +155,8 @@ export function TestRow({
   const [deleteState, runDelete, deleting] = useActionState(deleteAction, INITIAL_FORM_STATE);
   const label = shortLabel(test.title);
   const course = test.courseLabel ?? "";
+  // The remove action dismisses a detected test (a sync would bring a deleted one back).
+  const removeLabel = test.source === "detected" ? "Dismiss" : "Delete";
   return (
     <li className="flex flex-col gap-2 rounded-md border p-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -163,8 +186,8 @@ export function TestRow({
       <form action={runDelete}>
         <input type="hidden" name="testId" value={test.id} />
         <ErrorText error={deleteState.error} />
-        <Button type="submit" variant="outline" disabled={deleting} aria-label={`Delete test: ${label}`}>
-          Delete
+        <Button type="submit" variant="outline" disabled={deleting} aria-label={`${removeLabel} test: ${label}`}>
+          {removeLabel}
         </Button>
       </form>
     </li>
@@ -193,6 +216,9 @@ export function AssignmentRow({
   const label = shortLabel(assignment.title);
   const course = assignment.courseLabel ?? "";
   const doneClass = assignment.completed ? "text-muted-foreground line-through" : "";
+  // A Classroom assignment is read-only here; the remove action hides it for good, so Hide asks first.
+  const synced = assignment.source === "classroom";
+  const removeLabel = synced ? "Hide" : "Delete";
   return (
     <li className="flex flex-col gap-2 rounded-md border p-3">
       <div className="flex items-start gap-3">
@@ -203,37 +229,40 @@ export function AssignmentRow({
             {assignment.courseLabel ? `${assignment.courseLabel} \u00b7 ` : ""}
             {whenText}
           </span>
+          {synced ? <ClassroomSource link={assignment.link ?? null} title={assignment.title} /> : null}
         </div>
       </div>
-      <details>
-        <summary className="cursor-pointer text-sm" aria-label={`Edit assignment: ${label}`}>
-          Edit
-        </summary>
-        <form
-          key={`${assignment.title}\u0000${dueDate}\u0000${dueTime}\u0000${course}`}
-          method="post"
-          onSubmit={onSubmit}
-          className="mt-2 flex flex-col gap-2"
-        >
-          <input type="hidden" name="assignmentId" value={assignment.id} />
-          <AssignmentFields
-            prefix={`assignment-${assignment.id}`}
-            title={assignment.title}
-            dueDate={dueDate}
-            dueTime={dueTime}
-            course={course}
-          />
-          <ErrorText error={editState.error} />
-          <Button type="submit" disabled={saving}>
-            Save assignment
-          </Button>
-        </form>
-      </details>
-      <form action={runDelete}>
+      {synced ? null : (
+        <details>
+          <summary className="cursor-pointer text-sm" aria-label={`Edit assignment: ${label}`}>
+            Edit
+          </summary>
+          <form
+            key={`${assignment.title}\u0000${dueDate}\u0000${dueTime}\u0000${course}`}
+            method="post"
+            onSubmit={onSubmit}
+            className="mt-2 flex flex-col gap-2"
+          >
+            <input type="hidden" name="assignmentId" value={assignment.id} />
+            <AssignmentFields
+              prefix={`assignment-${assignment.id}`}
+              title={assignment.title}
+              dueDate={dueDate}
+              dueTime={dueTime}
+              course={course}
+            />
+            <ErrorText error={editState.error} />
+            <Button type="submit" disabled={saving}>
+              Save assignment
+            </Button>
+          </form>
+        </details>
+      )}
+      <form action={runDelete} onSubmit={synced ? confirmHide : undefined}>
         <input type="hidden" name="assignmentId" value={assignment.id} />
         <ErrorText error={deleteState.error} />
-        <Button type="submit" variant="outline" disabled={deleting} aria-label={`Delete assignment: ${label}`}>
-          Delete
+        <Button type="submit" variant="outline" disabled={deleting} aria-label={`${removeLabel} assignment: ${label}`}>
+          {removeLabel}
         </Button>
       </form>
     </li>

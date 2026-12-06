@@ -30,3 +30,26 @@ test("a completed assignment is checked and struck through", () => {
   expect(screen.getByRole("checkbox")).toBeChecked();
   expect(screen.getByText("Essay")).toHaveClass("line-through");
 });
+
+const synced: Assignment = { ...a, source: "classroom", link: "https://classroom.google.com/c/abc/a/def/details" };
+
+test("a Classroom assignment shows the From Classroom badge and an Open in Classroom link in a new tab", () => {
+  render(<ul><AssignmentItem assignment={synced} timeZone="UTC" when="time" today="2026-12-04" toggleAction={toggle} /></ul>);
+  expect(screen.getByText("From Classroom")).toBeInTheDocument();
+  const link = screen.getByRole("link", { name: /Open in Classroom/ });
+  expect(link).toHaveAttribute("href", "https://classroom.google.com/c/abc/a/def/details");
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+});
+
+test("a Classroom assignment without a link shows the badge but no link", () => {
+  render(<ul><AssignmentItem assignment={{ ...synced, link: null }} timeZone="UTC" when="time" today="2026-12-04" toggleAction={toggle} /></ul>);
+  expect(screen.getByText("From Classroom")).toBeInTheDocument();
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
+});
+
+test("a manual assignment has no badge and no link", () => {
+  render(<ul><AssignmentItem assignment={a} timeZone="UTC" when="time" today="2026-12-04" toggleAction={toggle} /></ul>);
+  expect(screen.queryByText("From Classroom")).not.toBeInTheDocument();
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
+});

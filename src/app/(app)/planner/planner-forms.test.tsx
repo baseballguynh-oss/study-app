@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
+import type { FormAction } from "@/lib/actions/form-state";
 import { AddAssignmentForm, AddTestForm, AssignmentRow, TestRow } from "./planner-forms";
 
 const bounds = { min: "2026-12-04", max: "2027-12-04" };
@@ -111,4 +112,104 @@ test("a rejected test edit keeps the typed value and shows the alert", async () 
   await userEvent.click(screen.getByRole("button", { name: "Save test" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("That date has already passed.");
   expect(screen.getByLabelText("Title")).toHaveValue("Bio final");
+});
+
+const HIDE_CONFIRM = "Hide this assignment? It won't come back when Classroom syncs.";
+const classroomRow = (deleteAction: FormAction = ok, link: string | null = "https://classroom.google.com/c/abc/a/def/details") => (
+  <ul>
+    <AssignmentRow
+      assignment={{ id: "a9", title: "Lab report", courseLabel: "Chemistry", completed: false, source: "classroom", link }}
+      dueDate="2026-12-05"
+      dueTime="23:59"
+      whenText="Tomorrow at 11:59 PM"
+      toggleAction={ok}
+      editAction={ok}
+      deleteAction={deleteAction}
+    />
+  </ul>
+);
+
+test("a Classroom assignment row shows the badge, the link, Hide and no Edit", () => {
+  render(classroomRow());
+  expect(screen.getByText("From Classroom")).toBeInTheDocument();
+  const link = screen.getByRole("link", { name: /Open in Classroom/ });
+  expect(link).toHaveAttribute("href", "https://classroom.google.com/c/abc/a/def/details");
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  expect(screen.getByRole("button", { name: "Hide assignment: Lab report" })).toHaveTextContent("Hide");
+  expect(screen.queryByRole("button", { name: /Delete/ })).not.toBeInTheDocument();
+  expect(screen.queryByText("Edit")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: "Mark done: Lab report" })).toBeInTheDocument();
+});
+
+test("a Classroom assignment row without a link shows no link", () => {
+  render(classroomRow(ok, null));
+  expect(screen.getByText("From Classroom")).toBeInTheDocument();
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
+});
+
+test("Hide asks for confirmation and does nothing when declined", async () => {
+  const action = vi.fn(async () => ({ error: null }));
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  render(classroomRow(action));
+  await userEvent.click(screen.getByRole("button", { name: "Hide assignment: Lab report" }));
+  expect(confirm).toHaveBeenCalledWith(HIDE_CONFIRM);
+  expect(action).not.toHaveBeenCalled();
+  confirm.mockRestore();
+});
+
+test("Hide, once confirmed, sends the assignment id to the remove action", async () => {
+  const action = vi.fn<FormAction>(async () => ({ error: null }));
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  render(classroomRow(action));
+  await userEvent.click(screen.getByRole("button", { name: "Hide assignment: Lab report" }));
+  await waitFor(() => expect(action).toHaveBeenCalledTimes(1));
+  expect(action.mock.calls[0][1].get("assignmentId")).toBe("a9");
+  confirm.mockRestore();
+});
+
+test("a manual assignment row is unchanged: Edit and Delete, no badge, no link, no confirm", async () => {
+  const action = vi.fn(async () => ({ error: null }));
+  const confirm = vi.spyOn(window, "confirm");
+  render(
+    <ul>
+      <AssignmentRow
+        assignment={{ id: "a1", title: "Essay", courseLabel: null, completed: false, source: "manual", link: null }}
+        dueDate="2026-12-05"
+        dueTime="23:59"
+        whenText="Tomorrow at 11:59 PM"
+        toggleAction={ok}
+        editAction={ok}
+        deleteAction={action}
+      />
+    </ul>,
+  );
+  expect(screen.getByText("Edit")).toBeInTheDocument();
+  expect(screen.queryByText("From Classroom")).not.toBeInTheDocument();
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Delete assignment: Essay" }));
+  await waitFor(() => expect(action).toHaveBeenCalledTimes(1));
+  expect(confirm).not.toHaveBeenCalled();
+  confirm.mockRestore();
+});
+
+test("a detected test row offers Dismiss in place of Delete", async () => {
+  const action = vi.fn<FormAction>(async () => ({ error: null }));
+  render(
+    <ul>
+      <TestRow
+        {...bounds}
+        test={{ id: "t7", title: "Unit 3 test", testDate: "2026-12-10", courseLabel: null, source: "detected" }}
+        dayText="Thursday, Dec 10"
+        editAction={ok}
+        deleteAction={action}
+      />
+    </ul>,
+  );
+  expect(screen.queryByRole("button", { name: /Delete/ })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Dismiss test: Unit 3 test" }));
+  await waitFor(() => expect(action).toHaveBeenCalledTimes(1));
+  expect(action.mock.calls[0][1].get("testId")).toBe("t7");
+  expect(screen.getByRole("button", { name: "Dismiss test: Unit 3 test" })).toHaveTextContent("Dismiss");
 });

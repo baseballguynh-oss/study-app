@@ -199,3 +199,21 @@ test("the service gets the student's zone and the request time", async () => {
   expect(ctx.timeZone).toBe("America/New_York");
   expect(ctx.now).toBeInstanceOf(Date);
 });
+
+test("Hide on a Classroom assignment goes through deleteAssignmentAction to removeAssignment with the assignment id", async () => {
+  service.removeAssignment.mockResolvedValue({ ok: true, value: "hidden" });
+  expect(await deleteAssignmentAction({ error: null }, form({ assignmentId: "a9" }))).toEqual({ error: null });
+  expect(service.removeAssignment).toHaveBeenCalledTimes(1);
+  const [, userId, id] = service.removeAssignment.mock.calls[0];
+  expect(userId).toBe("user-secret-id");
+  expect(id).toBe("a9");
+  expect(revalidatePath).toHaveBeenCalledWith("/planner");
+});
+
+test("Dismiss on a detected test goes through deleteTestAction to removeTest with the test id", async () => {
+  service.removeTest.mockResolvedValue({ ok: true, value: "dismissed" });
+  expect(await deleteTestAction({ error: null }, form({ testId: "t7" }))).toEqual({ error: null });
+  const [, userId, id] = service.removeTest.mock.calls[0];
+  expect(userId).toBe("user-secret-id");
+  expect(id).toBe("t7");
+});

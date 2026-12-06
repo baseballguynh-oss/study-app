@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { requireStudent } from "@/lib/auth/page-access";
+import { classroomStale } from "@/lib/classroom/stale";
 import { getPlannerRepo } from "@/lib/planner/server";
 import { getStudentTimeZone } from "@/lib/profile/student-time-zone";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -13,6 +14,7 @@ import {
   editTestAction,
   toggleAssignmentAction,
 } from "./actions";
+import { ClassroomAutoSync } from "../classroom-auto-sync";
 import { AddAssignmentForm, AddTestForm, AssignmentRow, TestRow } from "./planner-forms";
 
 export default function PlannerPage() {
@@ -28,11 +30,12 @@ export default function PlannerPage() {
 
 async function Planner() {
   const userId = await requireStudent();
-  const [repo, timeZone] = await Promise.all([
+  const now = new Date();
+  const [repo, timeZone, stale] = await Promise.all([
     getPlannerRepo(),
     createSupabaseServerClient().then((supabase) => getStudentTimeZone(supabase, userId)),
+    classroomStale(userId, now),
   ]);
-  const now = new Date();
   const today = localDateOf(now, timeZone);
   const dateBounds = { min: today, max: addDays(today, 365) };
   const dueFrom = new Date(now.getTime() - 30 * 86_400_000).toISOString();
@@ -43,6 +46,7 @@ async function Planner() {
 
   return (
     <>
+      <ClassroomAutoSync stale={stale} />
       <section aria-labelledby="tests-heading" className="flex flex-col gap-3">
         <h2 id="tests-heading" className="text-lg font-semibold">
           Tests
@@ -55,7 +59,7 @@ async function Planner() {
               <TestRow
                 key={t.id}
                 {...dateBounds}
-                test={{ id: t.id, title: t.title, testDate: t.testDate, courseLabel: t.courseLabel }}
+                test={{ id: t.id, title: t.title, testDate: t.testDate, courseLabel: t.courseLabel, source: t.source }}
                 dayText={dayLabel(t.testDate, today)}
                 editAction={editTestAction}
                 deleteAction={deleteTestAction}
@@ -80,7 +84,14 @@ async function Planner() {
               return (
                 <AssignmentRow
                   key={a.id}
-                  assignment={{ id: a.id, title: a.title, courseLabel: a.courseLabel, completed: a.completedAt !== null }}
+                  assignment={{
+                    id: a.id,
+                    title: a.title,
+                    courseLabel: a.courseLabel,
+                    completed: a.completedAt !== null,
+                    source: a.source,
+                    link: a.link,
+                  }}
                   dueDate={localDateOf(due, timeZone)}
                   dueTime={localTimeOf(due, timeZone)}
                   whenText={`${dayLabel(localDateOf(due, timeZone), today)} at ${timeLabelOf(due, timeZone)}`}

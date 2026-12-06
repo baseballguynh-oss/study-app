@@ -19,6 +19,11 @@ vi.mock("../planner/actions", () => ({
   dismissTestAction: vi.fn(),
   toggleAssignmentAction: vi.fn(),
 }));
+const classroomStale = vi.fn();
+vi.mock("@/lib/classroom/stale", () => ({ classroomStale: (...a: unknown[]) => classroomStale(...a) }));
+vi.mock("../classroom-auto-sync", () => ({
+  ClassroomAutoSync: ({ stale }: { stale: boolean }) => <span data-testid="auto-sync" data-stale={String(stale)} />,
+}));
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -28,6 +33,7 @@ beforeEach(() => {
   listAssignments.mockReset().mockResolvedValue([]);
   listDecks.mockReset().mockResolvedValue([]);
   getStudentProfile.mockReset().mockResolvedValue({ displayName: "Sam", timeZone: "America/Los_Angeles" });
+  classroomStale.mockReset().mockResolvedValue(false);
 });
 
 const test_ = (o: Partial<PlannerTest> & { id: string }): PlannerTest => ({
@@ -154,4 +160,22 @@ test("renders sections in order: candidates, overdue, days, cards to review", as
   expect(screen.getByText("4 due")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Review Cells" })).toHaveAttribute("href", "/decks/d1/review");
   expect(screen.queryByText("Quiet")).not.toBeInTheDocument();
+});
+
+test("the Classroom auto-sync gets the server-computed stale flag for the signed-in student", async () => {
+  classroomStale.mockResolvedValue(true);
+  await renderPage();
+  expect(await screen.findByTestId("auto-sync")).toHaveAttribute("data-stale", "true");
+  expect(classroomStale).toHaveBeenCalledWith("user-1", new Date("2026-12-04T07:30:00Z"));
+});
+
+test("the auto-sync is told the connection is fresh when it is", async () => {
+  await renderPage();
+  expect(await screen.findByTestId("auto-sync")).toHaveAttribute("data-stale", "false");
+});
+
+test("the stale check waits for the access gate", async () => {
+  requireStudent.mockReturnValue(new Promise(() => {}));
+  await renderShell();
+  expect(classroomStale).not.toHaveBeenCalled();
 });
