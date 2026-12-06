@@ -50,3 +50,109 @@ export interface ClassroomGateway {
   listAnnouncements(accessToken: string, courseId: string): Promise<GItem[]>;
   listMySubmissions(accessToken: string, courseId: string): Promise<GSubmission[]>;
 }
+
+// ---- Persistence (service role) ----
+
+export type Connection = {
+  userId: string;
+  sealedToken: string;
+  scopes: string[];
+  status: "active" | "needs_reconnect";
+  lastSyncedAt: string | null;
+};
+
+export type ItemUpsert = {
+  kind: GItem["kind"];
+  classroomId: string;
+  /** Our courses.id (uuid), not the Classroom course id. */
+  courseId: string;
+  title: string;
+  body: string;
+  dueAt: string | null;
+  postedAt: string;
+  link: string | null;
+  contentHash: string;
+};
+
+export type PendingItem = {
+  id: string;
+  userId: string;
+  kind: GItem["kind"];
+  title: string;
+  body: string;
+  dueAt: string | null;
+  postedAt: string;
+  /** Our courses.id (uuid). */
+  courseId: string;
+  courseName: string;
+  contentHash: string;
+  parseAttempts: number;
+};
+
+export type AssignmentUpsert = { sourceItemId: string; courseId: string; courseLabel: string; title: string; dueAt: string };
+export type DetectedTestUpsert = {
+  sourceItemId: string;
+  courseId: string;
+  courseLabel: string;
+  title: string;
+  testDate: string;
+  confidence: number;
+};
+export type ParseStatus = "done" | "skipped" | "failed";
+export type ReserveResult = "ok" | "user_cap" | "global_cap";
+
+/**
+ * Classroom persistence for the OAuth callback, sync and parse jobs. Runs as the service role (no RLS), so every
+ * method that takes a userId scopes its writes to that user. Every database error throws (codes only in logs).
+ */
+export interface ClassroomRepo {
+  /** Stores the sealed refresh token; (re)connecting makes the connection active and clears last_error. */
+  saveConnection(userId: string, sealedToken: string, scopes: string[]): Promise<void>;
+  getConnection(userId: string): Promise<Connection | null>;
+  deleteConnection(userId: string): Promise<void>;
+
+  /** Takes the 10-minute sync lease for up to `limit` due, active connections. */
+  claimSyncBatch(limit: number, now: Date): Promise<string[]>;
+  /** Takes the sync lease for one user if last synced over `minAgeMs` ago and no lease is live. */
+  claimUserSync(userId: string, minAgeMs: number, now: Date): Promise<boolean>;
+  /** last_synced_at = now; clears the lease and last_error. */
+  finishSync(userId: string, now: Date): Promise<void>;
+  /** Records the error code (and needs_reconnect); keeps the lease as back-off. */
+  failSync(userId: string, code: string, needsReconnect: boolean): Promise<void>;
+  /** Clears the lease only (a claim that never started). */
+  releaseSync(userId: string): Promise<void>;
+
+  /** Keyed by Classroom course id. The user's courses missing from `courses` become inactive. */
+  upsertCourses(userId: string, courses: GCourse[]): Promise<Map<string, { id: string; name: string }>>;
+  /**
+   * Keyed `${kind}:${classroomId}`. `changed` = new row or new content hash; those go back to pending parse
+   * (attempts 0, lease cleared). An unchanged item keeps its parse state.
+   */
+  upsertItems(userId: string, items: ItemUpsert[]): Promise<Map<string, { id: string; changed: boolean }>>;
+  /** Inserts source='classroom'; on conflict updates only title, due_at, course_label and course_id. */
+  upsertClassroomAssignments(userId: string, rows: AssignmentUpsert[]): Promise<void>;
+  /**
+   * Sets turned_in_at on items not yet marked, and completes their assignment only where completed_at is null.
+   * Items already marked are left alone (a student who unchecked "done" stays unchecked).
+   */
+  markTurnedIn(userId: string, items: { sourceItemId: string; turnedInAt: string }[]): Promise<void>;
+
+  /** Takes the 10-minute parse lease on up to `limit` pending items; newest posted first. */
+  claimPendingItems(limit: number, opts: { userId?: string }, now: Date): Promise<PendingItem[]>;
+  /** Clears the parse lease. */
+  finishParse(itemId: string, status: ParseStatus, parsedHash: string | null): Promise<void>;
+  /** Increments parse_attempts and clears the parse lease; returns the new count (0 if the item is gone). */
+  bumpParseAttempt(itemId: string): Promise<number>;
+  /** Inserts a candidate; on conflict updates title, test_date and confidence only while still a candidate. */
+  upsertDetectedTest(userId: string, t: DetectedTestUpsert): Promise<void>;
+
+  reserveParse(userId: string, cap: number, budgetMicroUsd: number, estimateMicroUsd: number, now: Date): Promise<ReserveResult>;
+  recordParseUsage(
+    userId: string,
+    inputTokens: number,
+    outputTokens: number,
+    costMicroUsd: number,
+    reservedMicroUsd: number,
+    now: Date,
+  ): Promise<void>;
+}

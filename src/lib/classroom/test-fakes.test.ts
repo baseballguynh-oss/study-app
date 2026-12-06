@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fakeClassroomGateway } from "./test-fakes";
-import { GoogleError } from "./types";
+import { fakeClassroomGateway, fakeClassroomRepo } from "./test-fakes";
+import { GoogleError, type ItemUpsert } from "./types";
 
 describe("fakeClassroomGateway", () => {
   it("serves seeded data, records calls and fails per course", async () => {
@@ -19,5 +19,128 @@ describe("fakeClassroomGateway", () => {
       "listAnnouncements",
       "listAnnouncements",
     ]);
+  });
+});
+
+describe("fakeClassroomRepo", () => {
+  const U = "00000000-0000-4000-8000-000000000001";
+  const V = "00000000-0000-4000-8000-000000000002";
+  const NOW = new Date("2026-12-05T12:00:00.000Z");
+  const later = (m: number) => new Date(NOW.getTime() + m * 60_000);
+  const item = (courseId: string, over: Partial<ItemUpsert> = {}): ItemUpsert => ({
+    kind: "coursework",
+    classroomId: "w1",
+    courseId,
+    title: "Essay",
+    body: "",
+    dueAt: "2026-12-10T23:59:00.000Z",
+    postedAt: "2026-12-01T09:00:00.000Z",
+    link: null,
+    contentHash: "h1",
+    ...over,
+  });
+
+  it("connections and the sync lease follow the database rules", async () => {
+    const { repo, state } = fakeClassroomRepo();
+    await repo.saveConnection(U, "sealed", ["s"]);
+    expect(await repo.getConnection(U)).toEqual({ userId: U, sealedToken: "sealed", scopes: ["s"], status: "active", lastSyncedAt: null });
+    expect(await repo.claimSyncBatch(5, NOW)).toEqual([U]);
+    expect(await repo.claimUserSync(U, 0, NOW)).toBe(false);
+    await repo.failSync(U, "RATE_LIMITED", false);
+    expect(state.connections.get(U)).toMatchObject({ lastError: "RATE_LIMITED", syncStartedAt: NOW.toISOString() });
+    expect(await repo.claimUserSync(U, 0, later(1))).toBe(false);
+    await repo.releaseSync(U);
+    expect(await repo.claimUserSync(U, 0, later(2))).toBe(true);
+    await repo.finishSync(U, later(3));
+    expect(state.connections.get(U)).toMatchObject({ lastError: null, syncStartedAt: null, lastSyncedAt: later(3).toISOString() });
+    expect(await repo.claimSyncBatch(5, later(4))).toEqual([]); // not due
+    expect(await repo.claimUserSync(U, 60_000, later(5))).toBe(true);
+    await repo.failSync(U, "INVALID_GRANT", true);
+    expect((await repo.getConnection(U))?.status).toBe("needs_reconnect");
+    expect(await repo.claimSyncBatch(5, later(10_000))).toEqual([]); // inactive
+    await repo.saveConnection(U, "sealed2", ["s"]);
+    expect(state.connections.get(U)).toMatchObject({ status: "active", lastError: null });
+    await repo.deleteConnection(U);
+    expect(await repo.getConnection(U)).toBeNull();
+  });
+
+  it("courses deactivate when missing; items flag changed only when new or rehashed", async () => {
+    const { repo, state } = fakeClassroomRepo();
+    const first = await repo.upsertCourses(U, [{ id: "g1", name: "Bio" }, { id: "g2", name: "Chem" }]);
+    await repo.upsertCourses(V, [{ id: "g1", name: "Theirs" }]);
+    await repo.upsertCourses(U, [{ id: "g2", name: "Chemistry" }]);
+    expect(state.courses.filter((c) => c.userId === U).map((c) => [c.classroomId, c.name, c.active])).toEqual([
+      ["g1", "Bio", false],
+      ["g2", "Chemistry", true],
+    ]);
+    await repo.upsertCourses(U, []);
+    expect(state.courses.filter((c) => c.active).map((c) => c.userId)).toEqual([V]);
+    const c = first.get("g1")!.id;
+    expect((await repo.upsertCourses(U, [{ id: "g1", name: "Bio" }])).get("g1")?.id).toBe(c);
+
+    const id = (await repo.upsertItems(U, [item(c)])).get("coursework:w1")!;
+    expect(id.changed).toBe(true);
+    Object.assign(state.items.find((i) => i.id === id.id)!, { parseStatus: "done", parseAttempts: 2 });
+    expect((await repo.upsertItems(U, [item(c, { title: "x" })])).get("coursework:w1")).toEqual({ id: id.id, changed: false });
+    expect(state.items[0]).toMatchObject({ parseStatus: "done", parseAttempts: 2, title: "x" });
+    expect((await repo.upsertItems(U, [item(c, { contentHash: "h2" })])).get("coursework:w1")).toEqual({ id: id.id, changed: true });
+    expect(state.items[0]).toMatchObject({ parseStatus: "pending", parseAttempts: 0, parseStartedAt: null });
+
+    const theirs = state.courses.find((x) => x.userId === V)!.id;
+    await expect(repo.upsertItems(U, [item(theirs, { classroomId: "w2" })])).rejects.toMatchObject({ code: "23503" });
+  });
+
+  it("assignments keep hidden/completed state; markTurnedIn completes once; detected tests stay put once confirmed", async () => {
+    const { repo, state } = fakeClassroomRepo();
+    const c = (await repo.upsertCourses(U, [{ id: "g1", name: "Bio" }])).get("g1")!.id;
+    const itemId = (await repo.upsertItems(U, [item(c)])).get("coursework:w1")!.id;
+    const row = { sourceItemId: itemId, courseId: c, courseLabel: "Bio", title: "Essay", dueAt: "2026-12-10T23:59:00.000Z" };
+    await repo.upsertClassroomAssignments(U, [row]);
+    await repo.upsertClassroomAssignments(V, [row]); // not V's item: skipped
+    expect(state.assignments).toHaveLength(1);
+    await repo.markTurnedIn(U, [{ sourceItemId: itemId, turnedInAt: "2026-12-04T08:00:00.000Z" }]);
+    expect(state.assignments[0]).toMatchObject({ source: "classroom", completedAt: "2026-12-04T08:00:00.000Z" });
+    state.assignments[0].completedAt = null;
+    state.assignments[0].hiddenAt = "2026-12-05T00:00:00.000Z";
+    await repo.markTurnedIn(U, [{ sourceItemId: itemId, turnedInAt: "2026-12-05T08:00:00.000Z" }]);
+    await repo.upsertClassroomAssignments(U, [{ ...row, title: "Essay v2" }]);
+    expect(state.assignments[0]).toMatchObject({ title: "Essay v2", completedAt: null, hiddenAt: "2026-12-05T00:00:00.000Z" });
+
+    const t = { sourceItemId: itemId, courseId: c, courseLabel: "Bio", title: "Test", testDate: "2026-12-11", confidence: 0.8 };
+    await repo.upsertDetectedTest(U, t);
+    await repo.upsertDetectedTest(U, { ...t, title: "Exam" });
+    expect(state.tests[0]).toMatchObject({ title: "Exam", status: "candidate", source: "detected" });
+    state.tests[0].status = "confirmed";
+    await repo.upsertDetectedTest(U, { ...t, title: "Changed" });
+    expect(state.tests[0].title).toBe("Exam");
+    await repo.upsertDetectedTest(V, t);
+    expect(state.tests).toHaveLength(1);
+  });
+
+  it("claims pending items with a lease, newest first, and keeps the parse budget", async () => {
+    const { repo } = fakeClassroomRepo();
+    const c = (await repo.upsertCourses(U, [{ id: "g1", name: "Bio" }])).get("g1")!.id;
+    const items = await repo.upsertItems(U, [
+      item(c, { classroomId: "old" }),
+      item(c, { classroomId: "new", postedAt: "2026-12-03T09:00:00.000Z" }),
+    ]);
+    const claimed = await repo.claimPendingItems(10, { userId: U }, NOW);
+    expect(claimed.map((i) => [i.id, i.courseName])).toEqual([
+      [items.get("coursework:new")!.id, "Bio"],
+      [items.get("coursework:old")!.id, "Bio"],
+    ]);
+    expect(await repo.claimPendingItems(10, {}, later(1))).toEqual([]);
+    const oldId = items.get("coursework:old")!.id;
+    expect(await repo.bumpParseAttempt(oldId)).toBe(1);
+    expect((await repo.claimPendingItems(10, {}, later(2))).map((i) => i.parseAttempts)).toEqual([1]);
+    await repo.finishParse(oldId, "done", "h1");
+    expect(await repo.claimPendingItems(10, {}, later(30))).toHaveLength(1); // the other one's lease expired
+    expect(await repo.bumpParseAttempt("00000000-0000-4000-8000-00000000ffff")).toBe(0);
+
+    expect(await repo.reserveParse(U, 1, 10_000, 3_000, NOW)).toBe("ok");
+    expect(await repo.reserveParse(U, 1, 10_000, 3_000, NOW)).toBe("user_cap");
+    expect(await repo.reserveParse(V, 5, 5_500, 3_000, NOW)).toBe("global_cap"); // 3_000 reserved + 3_000
+    await repo.recordParseUsage(U, 100, 20, 2_500, 3_000, NOW);
+    expect(await repo.reserveParse(V, 5, 5_500, 3_000, NOW)).toBe("ok"); // reconciled to 2_500 actual + 3_000
   });
 });
