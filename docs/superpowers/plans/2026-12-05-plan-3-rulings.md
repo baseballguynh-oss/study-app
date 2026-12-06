@@ -1,0 +1,84 @@
+# Plan 3 — controller rulings (decisions made during execution)
+
+Collected from the execution ledger, in the order they were made. Each line says what was decided, why, and what it costs if wrong.
+
+- Ruling 1: The service-role ClassroomRepo may also be used by the Classroom settings page/actions (disconnect, connection read) and the dashboard/planner `stale` check, always after requireStudent(); students cannot delete google_connections and the repo reads only that user's row — cost if wrong: a reviewer prefers a user-client read helper; small refactor.
+- Task 2: Ruling: replace partial unique indexes with plain unique constraints (NULLs distinct) — plan wording "unique where not null" is satisfied by NULLS DISTINCT and the spec needs upsert by Classroom id — cost if wrong: none known.
+- Task 2: Ruling: reserve_background_parse takes p_estimate_micro_usd and adds it to cost_micro_usd at reservation (budget check: spent + estimate > budget → global_cap); record_background_ai takes p_reserved_micro_usd and adds (actual − reserved) to cost. A parse that throws keeps its reserved estimate (conservative). Carry to Task 5 (repo signatures) and Task 9: estimate = costMicroUsd(model, 4000, 1024). — keeps "budget holds exactly" from Review Focus 5 — cost if wrong: slightly early pause near budget.
+- Ruling M-A1: claim_sync_batch orders by coalesce(sync_started_at, last_synced_at) nulls first; failSync KEEPS sync_started_at (= attempt time, acts as 10-min back-off) and records last_error; new repo method releaseSync(userId) clears the lease without error (for DEADLINE-unstarted claims). Carry to Task 5 (repo), Task 7, Task 10.
+- Ruling M-A2: add cleanLine(s,max) in text.ts (also \n \r \t → space); Tasks 7/9 use it for every title, course name, course label; empty fallbacks "Untitled course", "Untitled assignment", "Test". Carry to Tasks 7, 9.
+- Ruling M-A3: Task 5/9 signatures carry estimate/reserved: reserveParse(userId, cap, budgetMicroUsd, estimateMicroUsd, now), recordParseUsage(userId, in, out, costMicroUsd, reservedMicroUsd, now). Estimate = costMicroUsd(model, utf8Bytes(system prompt + user content), 1024) (bytes ≥ tokens). A detect() throw records nothing (reservation kept).
+- Ruling M-A4: add classroom_items.parse_started_at + claim_pending_items(p_limit int, p_user uuid, p_now timestamptz) returns setof uuid (pending, lease free or >10 min, newest posted first, skip locked, sets parse_started_at) — repo listPendingItems becomes claim-based. Carry to Task 5, 9.
+- Ruling M-A5: index background_ai_usage(usage_date).
+- Ruling M-A6: add classroom_items.turned_in_at; sync marks an assignment completed only when turned_in_at goes null→set (first time seen turned in), so a student's uncheck sticks. Carry to Task 5 (markSubmitted semantics), Task 7.
+- Ruling M-A7: planner fake mirrors the guard trigger (updateAssignment on classroom row throws a 42501-coded error).
+- Task 5: Ruling (re-rule): finishParse on hash mismatch does NOTHING (rehash already released the lease); bump_parse_attempt guarded by claimed content_hash — prior ruling was wrong — cost if wrong: none.
+- Task 5: Ruling: spec/global "sync never touches a hidden assignment" binds over brief wording: upsert_classroom_assignments and mark_turned_in skip hidden rows.
+- Task 5: Ruling: saveConnection clears sync_started_at and last_error on reconnect; mark_turned_in sets turned_in_at only when a matching non-hidden assignment exists (so later-created assignments still complete).
+- Ruling T6-1: Google routes must gate on getUserAccess(): signed_out -> login redirect, not_onboarded -> onboarding redirect, before any work (spec/Global Constraint "requireStudent() first" beats brief's getCurrentUserId) — orphan connection rows otherwise — cost if wrong: one extra redirect for half-onboarded users.
+- Ruling T7-1: brief "RATE_LIMITED gives failed and the lease is released" is read under M-A1: failSync(code,false) is called (lease kept as 10-min back-off), not releaseSync — cost if wrong: a 10-min delay before retry.
+- Ruling T7-2: TOKEN_UNREADABLE → failSync("TOKEN_UNREADABLE", true) and return needs_reconnect (brief step 2 omits the return; test "ciphertext sealed for another user gives needs_reconnect" pins it).
+- Ruling T7-3: per M-A6 + Task 5, submission completion goes through repo.markTurnedIn after upsertClassroomAssignments; time = submission's updatedAt; "student-checked keeps own completed_at" is the repo's job — sync test asserts the call.
+- Task 7: implemented a5a369b (DONE_WITH_CONCERNS); Ruling T7-4: Google dueTime {} = 00:00 UTC is correct (proto3 omits zero fields) — cost if wrong: midnight-UTC dues off.
+- Task 7: review Approved (0 C/I). Ruling T7-5: reviewer Minor 1 promoted to Important — Review Focus requires a revoked/insufficient grant to surface as reconnect: UNAUTHORIZED anywhere, and FORBIDDEN from listActiveCourses, → failSync(code,true)/needs_reconnect — cost if wrong: a transient 403 on course list asks a student to reconnect needlessly.
+- Carry M-B1 → Task 11: never serialize Connection (sealedToken) to the client; add token-free getConnectionStatus(userId) for pages; fix server.ts:10 comment per Ruling 1.
+- Ruling M-B8: keep plan's 60-day updateTime rule as written (spec/plan mandated); flag to user at finish — cost if wrong: old unedited long-running coursework not imported on first connect.
+- Ruling T9-1: Task 9 title uses cleanLine(detection.title ?? item.title, 120) per M-A2 (brief says cleanText) — fallback "Test"; courseLabel cleanLine(courseName,80) fallback "Untitled course".
+- Ruling T9-2: items come from repo.claimPendingItems(limit, {userId}, now) (M-A4); finishParse(id, status, item.contentHash); bumpParseAttempt(id, item.contentHash) returns attempts; failed at ≥3.
+- Ruling T9-3: reserve estimate = costMicroUsd(model, utf8Bytes(DETECTION_SYSTEM_PROMPT + user content), 1024); recordParseUsage(..., actualCost, reserved, now) for ok and refused; a detect() throw records nothing (M-A3).
+- Ruling T9-4: user_cap/deadline/global_cap leave already-claimed but unprocessed items pending with parse lease held (10-min lease expiry frees them) — cost if wrong: ≤10 min delay.
+- Ruling T9-5: "postedOn" and "today" are localDateOf(…, resolveTimeZone(tz)); weekday from postedOn in that zone; coursework with dueAt < now is skipped (no AI).
+- Ruling T8-1: fold reviewer Minor 1 into round 1 (Review Focus 3): neutralize wrapper-tag sequences (<course>, </course>, <item_title>, </item_title>, <item_text>, </item_text>, case-insensitive) inside interpolated fields; all other text passes unchanged — overrides brief's "unchanged" only for those sequences — cost if wrong: a post literally containing those tags is shown to the model slightly altered.
+- Ruling T8-2: a refusal whose text fails SDK parsing surfaces as BAD_OUTPUT (stop_reason unavailable); Task 9 retries ≤3 then failed, reservation kept — bounded cost, accepted.
+- Ruling MC-1: Task 9 task review and Milestone C review combined in one opus review over 1850f9d..d617562 (Tasks 8–9 are the whole milestone; Task 8 already reviewed) — cost if wrong: none beyond a narrower cross-task lens.
+- Ruling T10-1: unstarted claims at the job deadline are released with repo.releaseSync(id) (M-A1), not failSync(id,"DEADLINE",false) as the brief says — cost if wrong: none (releaseSync was added for exactly this).
+- Ruling T10-2 (M-B4): no per-request AbortSignal plumbing; Vercel maxDuration 60 s (vercel.json) kills the function well inside the 10-min lease, and the 25 s deadline is checked before each user — cost if wrong: on a host without a duration limit a very slow sync could outlive its lease.
+- Ruling T10-3: parse job deadline = now + 25 s as well; parse route passes model/budget from parserConfig(); sync route needs classroomConfig() (503 if null), parse route needs parserConfig() AND cron secret.
+- Ruling T9-6: only DetectorError is an item fault (bump, failed at 3). Any other throw from detect (APIError, connection, unknown) → log code, do NOT bump, leave item pending (lease expires), stop the run with stoppedBy "api_error" (new union member; Task 10 reports it). Overrides brief step 3 — cost if wrong: an item that deterministically crashes the SDK non-DetectorError is retried each run (bounded by 1 reservation per run).
+- Ruling T9-7: fold Minor 1 — new Anthropic({ apiKey, timeout: 20_000, maxRetries: 1 }); fold Minor 3 (rehash-mid-parse test).
+- Ruling T11-1 (M-B1): add ClassroomRepo.getConnectionStatus(userId) → {status, lastSyncedAt, lastError} | null (no token) in repo + fake; the page and panel use only that; only plain serializable status props cross to the client; fix server.ts header comment per Ruling 1.
+- Ruling T11-2 (M-B2): accept residual — an in-flight sync may finish writing after disconnect; no further syncs run (no connection row) and synced data is kept on disconnect anyway per spec — cost if wrong: a few items/assignments appear after disconnect.
+- Ruling T11-3: syncNowAction: requireStudent → claimUserSync(userId, max(2min, minAgeMs), now) → if false return {synced:false} → syncUser with getTimeZoneOf → if parser configured parsePendingItems({limit:10,userId}) with deadline now+20s → revalidatePath planner/dashboard → {synced: result==="synced"}; never throws to client except requireStudent redirect; codes-only logs. Not configured → {synced:false}.
+- Task 10 review: Approved (0 C/I). Ruling T10-4: fold Minors 1, 2, 5, 6, 9 + mutation RED evidence for route tests (strict-TDD rule, as Task 3) into one quick round.
+- Ruling T12-1: stale is computed from repo.getConnectionStatus (token-free, T11-1) after requireStudent; only the boolean crosses to the client. Not configured → stale=false.
+- Task 12: implemented 325a225. Ruling T12-2: classroomStale fails closed to false (log code) — page must render; detected tests keep Edit (student may fix a candidate's date) — consistent with brief.
+- Ruling MD-1: Milestone D review (Tasks 10–12) folded into the final whole-branch review (most capable model, all five Review Focus items) — each task already had its own review — cost if wrong: none; the final review is a strict superset.
+- Ruling F-1: final wave = I1 (doc: 7-day Testing refresh-token expiry), I2 (first sync on connect: ClassroomAutoSync on settings page when connected && lastSyncedAt null), M-B6, M-C2 + clear stale candidate when re-parse yields none, neutralize-regex whitespace, M11-4, M11-8, final Minor 8 (.finite() budget), final Minors 3+4 (claim_pending_items skips users at today's cap and users without an active connection) — all SQL changes in a new migration 20261205000003.
+- Ruling F-2: NOT in wave, surfaced to user: dashboard needs_reconnect notice (copy/product), USER DECISIONs a/b/c, M-B8 60-day rule, Haiku thinking disabled (unverified API behaviour), postedOn from updateTime, bounded course-fetch concurrency, cron capacity for milestone 10.
+- Ruling F-3: empty AI_BACKGROUND_DAILY_BUDGET_USD = unset → default 1.00 (consistent with other optional vars); parked: ParseSummary.candidates may over-count on a mid-parse rehash (count only); zero-width chars inside wrapper tags pass neutralize (date/confidence guards still apply).
+
+## Deferred minors and user decisions
+
+- Task 1: minor (deferred): env.ts z.object body not re-indented
+- Task 1: minor (deferred): budget z.coerce.number accepts whitespace→0 / Infinity
+- Task 1: minor (deferred): GOOGLE_TOKEN_KEY base64 not regex-validated
+- Task 1: minor (deferred): publicSchema duplicates NEXT_PUBLIC validators
+- Task 1: minor (deferred): no IV/tag flip or wrong-length IV/tag tests
+- Task 1: minor (deferred): safeClassroomLink passes control/whitespace after prefix
+- Task 2: minor (deferred): students can select user_id on courses/classroom_items (dispatch note allowed)
+- Task 2: minor (deferred): classroom_items.course_id not constrained to same user (composite FK)
+- Task 2: minor (deferred): pre-existing lint warning _reps in study.db.test.ts
+- Task 2: minor (deferred): record_background_ai across UTC midnight can write a negative cost row on the new day (under-count, not overshoot)
+- Task 3: minor (deferred): remove* read-then-write TOCTOU (benign)
+- Task 3: minor (deferred): repeated `as unknown as AssignmentRow` casts in planner supabase-repo
+- Task 3: minor (deferred): stripAssignment hacky cast in fake
+- Task 3: minor (deferred): no actions-level test for READ_ONLY/hidden/dismissed outcomes
+- Milestone A: minor (deferred): hideAssignment uses new Date() instead of context clock
+- Task 4: minor (deferred): submissions capped at 500 unordered (silent truncation)
+- Task 4: minor (deferred): revoke/error response bodies not drained
+- Task 4: minor (deferred): test gaps (announcements 60-day stop, 400 non-JSON, list-error token absence)
+- Task 4: minor (deferred): tokenRequest 400 branch maps body-read abort to BAD_RESPONSE not UNAVAILABLE
+- Task 5: minor (deferred): upsertCourses upsert+deactivate not atomic
+- Task 6: minor (deferred): forged ?error=access_denied handled before cookie/state check (cosmetic banner + clears pending cookie) — folded into fix round 1 since cheap
+- Task 6: minor (deferred): login redirect URL duplicated 3x; handler's userId:null branch dead
+- Task 6: minor (deferred): ClassroomGateway.revoke "never throws" contract implicit — add doc comment
+- Task 7: minor (deferred): vacuous .every() in sync.test.ts:102; sequential per-course fetch (latency only)
+- Milestone B: minor (deferred): M-B3 reconnect clears lease mid-sync / failSync,finishSync not tied to claim time; M-B5 gateway 60-day cutoff uses own clock; M-B6 hash zone-dependent dueAt → TZ change re-parses untimed coursework (hash raw g.due instead) — fix in final wave; M-B7 revoke on failed reconnect kills stored grant (comment); M-B9 no real-repo compose test for swapped ciphertext.
+- Task 8: minor (deferred): date/title validation lives in Task 9 (by design); pricing NaN guard; weak output_config.format assertion.
+- Task 8: minor (deferred): neutralize regex misses whitespace variants like "</item_text >" — widen to /<\s*(\/?\s*(?:course|item_title|item_text))\s*>/gi in final wave
+- Milestone C: minor (deferred): M-C2 upsert_detected_test not hash-guarded (stale candidate on mid-parse edit) — final wave; M-C4 errorLogFields lacks numeric HTTP status for APIError; M-C5 prettier not configured.
+- Task 10: minor (deferred): constant-time compare only unit-tested; ParseJobDeps redundant detector; server.ts import order.
+- Task 11: minor (deferred → final wave): M11-4 status toast re-fires on reload (router.replace after toast); M11-7 comment parse deadline from action start; M11-8 disconnect also revalidate /dashboard and /planner.
+- Task 11: USER DECISION at finish: (a) Sync-now feedback copy ("Syncing…", "Couldn't sync right now. We'll try again soon.") and first-sync-failing copy; (b) skip the onboarding "One more step" when Classroom isn't configured; (c) welcome flow lost after connecting. No confirm on Disconnect: no action.
+- Task 12: minor (deferred): classroomConfig() outside try in stale.ts; planner page stale wiring untested.
+- Ruling F-2: NOT in wave, surfaced to user: dashboard needs_reconnect notice (copy/product), USER DECISIONs a/b/c, M-B8 60-day rule, Haiku thinking disabled (unverified API behaviour), postedOn from updateTime, bounded course-fetch concurrency, cron capacity for milestone 10.
