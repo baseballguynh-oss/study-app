@@ -36,7 +36,14 @@ export async function runSyncJob(deps: SyncJobDeps, now: Date): Promise<{ users:
 
   for (let i = 0; i < claimed.length; i++) {
     if (clock().getTime() >= deadline) {
-      for (const id of claimed.slice(i)) await repo.releaseSync(id);
+      for (const id of claimed.slice(i)) {
+        try {
+          await repo.releaseSync(id);
+          count("released");
+        } catch {
+          log("RELEASE_FAILED"); // the lease expires on its own
+        }
+      }
       break;
     }
     const userId = claimed[i];

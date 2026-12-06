@@ -28,12 +28,17 @@ describe("POST /api/jobs/classroom-parse", () => {
     expect(config.parserConfig).not.toHaveBeenCalled();
     expect(server.getClassroomRepo).not.toHaveBeenCalled();
     expect(server.getTestDetector).not.toHaveBeenCalled();
+    expect(server.getTimeZoneOf).not.toHaveBeenCalled();
     expect(jobs.runParseJob).not.toHaveBeenCalled();
   });
 
   test("no CRON_SECRET configured -> 401", async () => {
     vi.mocked(config.cronSecret).mockReturnValue(null);
     expect((await POST(req("anything"))).status).toBe(401);
+    expect(config.parserConfig).not.toHaveBeenCalled();
+    expect(server.getClassroomRepo).not.toHaveBeenCalled();
+    expect(server.getTestDetector).not.toHaveBeenCalled();
+    expect(server.getTimeZoneOf).not.toHaveBeenCalled();
   });
 
   test("missing parser config -> 503 not_configured", async () => {

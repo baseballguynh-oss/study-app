@@ -54,7 +54,16 @@ describe("runSyncJob", () => {
     expect(sync).toHaveBeenCalledTimes(2);
     expect(t.releaseSync.mock.calls.map((c) => c[0])).toEqual(ids(5).slice(2));
     expect(t.failSync).not.toHaveBeenCalled();
-    expect(r).toEqual({ users: 5, results: { synced: 2 } });
+    expect(r).toEqual({ users: 5, results: { synced: 2, released: 3 } });
+  });
+
+  test("a releaseSync that throws still releases the others", async () => {
+    const t = syncSetup(ids(4));
+    t.releaseSync.mockRejectedValueOnce(new Error("db down"));
+    const r = await runSyncJob({ ...t.deps, sync: vi.fn(), clock: () => new Date(NOW.getTime() + 25_000) }, NOW);
+    expect(t.releaseSync).toHaveBeenCalledTimes(4);
+    expect(t.log).toHaveBeenCalledWith("RELEASE_FAILED");
+    expect(r).toEqual({ users: 4, results: { released: 3 } });
   });
 
   test("counts outcomes by status", async () => {

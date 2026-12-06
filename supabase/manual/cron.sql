@@ -1,6 +1,8 @@
 -- TEMPLATE, NOT A MIGRATION. The owner runs this by hand in the Supabase SQL editor.
 -- Replace <APP_URL> (e.g. https://your-app.example.com, no trailing slash) and <CRON_SECRET>
 -- (the same value as the CRON_SECRET env var in the app) before running. Never commit real values.
+-- Re-running: create_secret fails on an existing name, so use vault.update_secret(<id>, '<new value>') instead, and
+-- call cron.unschedule('classroom-sync') / cron.unschedule('classroom-parse') before scheduling them again.
 
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
