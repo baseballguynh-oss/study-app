@@ -1,10 +1,15 @@
 import { randomBytes } from "node:crypto";
 import { openOAuthState } from "@/lib/classroom/oauth";
+import type { UserAccess } from "@/lib/auth/access";
 import { GET } from "./route";
 
 const key = randomBytes(32);
 const USER = "11111111-1111-4111-8111-111111111111";
-const state = vi.hoisted(() => ({ userId: null as string | null, configured: true, appUrl: "https://app.test" }));
+const state = vi.hoisted(() => ({
+  access: { kind: "signed_out" } as UserAccess | null,
+  configured: true,
+  appUrl: "https://app.test",
+}));
 
 vi.mock("@/lib/env", () => ({
   env: {
@@ -13,13 +18,21 @@ vi.mock("@/lib/env", () => ({
     },
   },
 }));
-vi.mock("@/lib/supabase/server", () => ({ getCurrentUserId: async () => state.userId }));
+vi.mock("@/lib/supabase/server", () => ({
+  getUserAccess: async () => {
+    if (!state.access) throw new Error("auth outage");
+    return state.access;
+  },
+  getCurrentUserId: async () => {
+    throw new Error("routes must gate on getUserAccess");
+  },
+}));
 vi.mock("@/lib/classroom/config", () => ({
   classroomConfig: () => (state.configured ? { clientId: "cid", clientSecret: "sec", tokenKey: key } : null),
 }));
 
 beforeEach(() => {
-  state.userId = USER;
+  state.access = { kind: "ok", userId: USER };
   state.configured = true;
   state.appUrl = "https://app.test";
 });
@@ -30,10 +43,26 @@ function cookieValue(res: Response): string {
 }
 
 test("signed out redirects to login (302) and sets no cookie", async () => {
-  state.userId = null;
+  state.access = { kind: "signed_out" };
   const res = await GET();
   expect(res.status).toBe(302);
   expect(res.headers.get("location")).toBe("https://app.test/login?next=/settings/classroom");
+  expect(res.headers.get("set-cookie")).toBeNull();
+});
+
+test("not onboarded redirects to onboarding (302) and sets no cookie", async () => {
+  state.access = { kind: "not_onboarded", userId: USER };
+  const res = await GET();
+  expect(res.status).toBe(302);
+  expect(res.headers.get("location")).toBe("https://app.test/onboarding");
+  expect(res.headers.get("set-cookie")).toBeNull();
+});
+
+test("an auth outage redirects to error (302) and sets no cookie", async () => {
+  state.access = null;
+  const res = await GET();
+  expect(res.status).toBe(302);
+  expect(res.headers.get("location")).toBe("https://app.test/settings/classroom?status=error");
   expect(res.headers.get("set-cookie")).toBeNull();
 });
 

@@ -117,16 +117,17 @@ export async function handleGoogleCallback(
   });
   if (!input.userId) return { redirect: `${deps.appUrl}/login?next=/settings/classroom`, clearCookie: true };
 
+  // The cookie and state are checked first, so a forged `?error=` can't pick the message the student sees.
   const params = input.url.searchParams;
-  const error = params.get("error");
-  if (error !== null) return done(error === "access_denied" ? "denied" : "error");
-
   const saved = input.cookie ? openOAuthState(deps.tokenKey, input.cookie) : null;
   if (!saved) return done("error");
   if (input.now.getTime() >= saved.expiresAt) return done("error");
   if (!statesMatch(saved.userId, input.userId)) return done("error");
   const state = params.get("state");
   if (!state || !statesMatch(saved.state, state)) return done("error");
+
+  const error = params.get("error");
+  if (error !== null) return done(error === "access_denied" ? "denied" : "error");
   const code = params.get("code");
   if (!code) return done("error");
 

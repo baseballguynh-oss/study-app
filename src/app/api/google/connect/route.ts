@@ -10,13 +10,26 @@ import {
   sealOAuthState,
 } from "@/lib/classroom/oauth";
 import { env } from "@/lib/env";
-import { getCurrentUserId } from "@/lib/supabase/server";
+import { logRouteError } from "@/lib/log-error";
+import { getUserAccess, type UserAccess } from "@/lib/supabase/server";
+
+const ROUTE = "google/connect";
 
 /** Starts the separate Classroom consent: PKCE + a random state, both kept in a sealed, short-lived cookie. */
 export async function GET(): Promise<Response> {
   const appUrl = env.APP_URL;
-  const userId = await getCurrentUserId();
-  if (!userId) return NextResponse.redirect(`${appUrl}/login?next=/settings/classroom`, 302);
+  let access: UserAccess;
+  try {
+    access = await getUserAccess();
+  } catch (err) {
+    logRouteError({ route: ROUTE }, err); // auth outage: never treated as signed out
+    return NextResponse.redirect(`${appUrl}/settings/classroom?status=error`, 302);
+  }
+  // Same gate as requireStudent(), branched on directly so no redirect throw is involved.
+  if (access.kind === "signed_out") return NextResponse.redirect(`${appUrl}/login?next=/settings/classroom`, 302);
+  if (access.kind === "not_onboarded") return NextResponse.redirect(`${appUrl}/onboarding`, 302);
+  const { userId } = access;
+
   const config = classroomConfig();
   if (!config) return NextResponse.redirect(`${appUrl}/settings/classroom?status=unavailable`, 302);
 

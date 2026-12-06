@@ -4,6 +4,7 @@ import { handleGoogleCallback, REQUIRED_SCOPES, sealOAuthState, type CallbackDep
 import { fakeClassroomGateway, fakeClassroomRepo, type FakeClassroomGateway } from "@/lib/classroom/test-fakes";
 import { openToken } from "@/lib/classroom/token-box";
 import { GoogleError, type ClassroomGateway, type ClassroomRepo } from "@/lib/classroom/types";
+import type { UserAccess } from "@/lib/auth/access";
 
 const APP = "https://app.test";
 const key = randomBytes(32);
@@ -73,6 +74,24 @@ describe("handleGoogleCallback", () => {
     expect(r).toEqual({ redirect: `${SETTINGS}?status=denied`, clearCookie: true });
     expect(t.gateway.calls).toEqual([]);
     expect(t.saveConnection).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["no cookie", { cookie: null, state: STATE }],
+    ["a mismatched state", { cookie: "valid", state: "t".repeat(43) }],
+    ["no state", { cookie: "valid", state: null }],
+  ] as const)("a forged access_denied with %s redirects error, not denied", async (_n, o) => {
+    const t = setup();
+    const params: Record<string, string> = { error: "access_denied" };
+    if (o.state) params.state = o.state;
+    const r = await handleGoogleCallback(t.deps, {
+      url: callbackUrl(params),
+      cookie: o.cookie === "valid" ? cookieFor() : null,
+      userId: USER,
+      now: NOW,
+    });
+    expect(r).toEqual({ redirect: `${SETTINGS}?status=error`, clearCookie: true });
+    expect(t.gateway.calls).toEqual([]);
   });
 
   test("another Google error param redirects error", async () => {
@@ -202,14 +221,22 @@ describe("handleGoogleCallback", () => {
 // ---- Route adapter ----
 
 const routeState = vi.hoisted(() => ({
-  userId: null as string | null,
+  access: { kind: "signed_out" } as UserAccess,
   configured: true,
   gateway: null as ClassroomGateway | null,
   repo: null as ClassroomRepo | null,
 }));
 
 vi.mock("@/lib/env", () => ({ env: { APP_URL: "https://app.test" } }));
-vi.mock("@/lib/supabase/server", () => ({ getCurrentUserId: async () => routeState.userId }));
+vi.mock("@/lib/supabase/server", () => ({
+  getUserAccess: async () => {
+    if (!routeState.access) throw new Error("auth outage");
+    return routeState.access;
+  },
+  getCurrentUserId: async () => {
+    throw new Error("routes must gate on getUserAccess");
+  },
+}));
 vi.mock("@/lib/classroom/config", () => ({
   classroomConfig: () => (routeState.configured ? { clientId: "cid", clientSecret: "sec", tokenKey: key } : null),
 }));
@@ -225,7 +252,7 @@ describe("GET /api/google/callback", () => {
   });
 
   beforeEach(() => {
-    routeState.userId = USER;
+    routeState.access = { kind: "ok", userId: USER };
     routeState.configured = true;
     routeState.gateway = fakeClassroomGateway({ exchange: { refreshToken: "rt-1", scopes: [...REQUIRED_SCOPES] } });
     routeState.repo = fakeClassroomRepo().repo;
@@ -262,9 +289,38 @@ describe("GET /api/google/callback", () => {
   });
 
   test("signed out redirects to login and clears the cookie", async () => {
-    routeState.userId = null;
+    routeState.access = { kind: "signed_out" };
     const res = await GET(request({ code: "auth-code", state: STATE }, "x"));
+    expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(`${APP}/login?next=/settings/classroom`);
+    expectCleared(res);
+  });
+
+  test("not onboarded redirects to onboarding, exchanges nothing, never touches the repo, clears the cookie", async () => {
+    routeState.access = { kind: "not_onboarded", userId: USER };
+    const gateway = routeState.gateway as FakeClassroomGateway;
+    let repoReads = 0;
+    const repo = routeState.repo!;
+    routeState.repo = new Proxy(repo, {
+      get(target, prop, recv) {
+        repoReads++;
+        return Reflect.get(target, prop, recv);
+      },
+    });
+    const cookie = sealOAuthState(key, { userId: USER, state: STATE, codeVerifier: VERIFIER, expiresAt: Date.now() + 600_000 });
+    const res = await GET(request({ code: "auth-code", state: STATE }, cookie));
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(`${APP}/onboarding`);
+    expect(gateway.calls).toEqual([]);
+    expect(repoReads).toBe(0);
+    expectCleared(res);
+  });
+
+  test("an auth outage redirects error and clears the cookie", async () => {
+    routeState.access = null as unknown as UserAccess; // makes the mock below throw
+    const res = await GET(request({ code: "auth-code", state: STATE }, "x"));
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(`${SETTINGS}?status=error`);
     expectCleared(res);
   });
 
