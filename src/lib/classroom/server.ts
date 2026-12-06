@@ -1,6 +1,8 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { env } from "@/lib/env";
+import { check } from "@/lib/supabase/errors";
+import { resolveTimeZone } from "@/lib/time/local";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { classroomConfig, parserConfig } from "./config";
 import { claudeTestDetector } from "./detector";
@@ -30,4 +32,14 @@ export function getTestDetector(): TestDetector | null {
   const config = parserConfig();
   if (!config) return null;
   return claudeTestDetector(new Anthropic({ apiKey: config.apiKey, timeout: 20_000, maxRetries: 1 }), config.model);
+}
+
+/** Reads profiles.timezone as the service role; unset or invalid falls back to the default zone. Codes only on failure. */
+export function getTimeZoneOf(): (userId: string) => Promise<string> {
+  const supabase = createSupabaseAdminClient();
+  return async (userId) => {
+    const { data, error } = await supabase.from("profiles").select("timezone").eq("id", userId).maybeSingle();
+    check(error, "profiles.timezone read");
+    return resolveTimeZone(data?.timezone);
+  };
 }
