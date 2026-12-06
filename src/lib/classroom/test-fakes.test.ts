@@ -132,43 +132,56 @@ describe("fakeClassroomRepo", () => {
     expect(state.assignments.find((a) => a.sourceItemId === w3)?.completedAt).toBe("2026-12-05T08:00:00.000Z");
 
     const t = { sourceItemId: itemId, courseId: c, courseLabel: "Bio", title: "Test", testDate: "2026-12-11", confidence: 0.8 };
-    await repo.upsertDetectedTest(U, t);
-    await repo.upsertDetectedTest(U, { ...t, title: "Exam" });
+    await repo.upsertDetectedTest(U, t, "stale");
+    expect(state.tests).toEqual([]); // only for the content that was parsed
+    await repo.upsertDetectedTest(U, t, "h1");
+    await repo.upsertDetectedTest(U, { ...t, title: "Exam" }, "h1");
+    await repo.upsertDetectedTest(U, { ...t, title: "Stale" }, "stale");
     expect(state.tests[0]).toMatchObject({ title: "Exam", status: "candidate", source: "detected" });
-    state.tests[0].status = "confirmed";
-    await repo.upsertDetectedTest(U, { ...t, title: "Changed" });
-    expect(state.tests[0].title).toBe("Exam");
-    await repo.upsertDetectedTest(V, t);
+    await repo.clearDetectedCandidate(U, itemId, "stale");
+    await repo.clearDetectedCandidate(V, itemId, "h1");
+    expect(state.tests).toHaveLength(1);
+    await repo.clearDetectedCandidate(U, itemId, "h1");
+    expect(state.tests).toEqual([]);
+    await repo.upsertDetectedTest(U, t, "h1");
+    for (const status of ["confirmed", "dismissed"] as const) {
+      state.tests[0].status = status;
+      await repo.upsertDetectedTest(U, { ...t, title: "Changed" }, "h1");
+      await repo.clearDetectedCandidate(U, itemId, "h1");
+      expect(state.tests).toMatchObject([{ title: "Test", status }]);
+    }
+    await repo.upsertDetectedTest(V, t, "h1");
     expect(state.tests).toHaveLength(1);
   });
 
   it("claims pending items with a lease, newest first, and keeps the parse budget", async () => {
     const { repo, state } = fakeClassroomRepo();
+    await repo.saveConnection(U, "sealed", []);
     const c = (await repo.upsertCourses(U, [{ id: "g1", name: "Bio" }])).get("g1")!.id;
     const items = await repo.upsertItems(U, [
       item(c, { classroomId: "old" }),
       item(c, { classroomId: "new", postedAt: "2026-12-03T09:00:00.000Z" }),
     ]);
-    const claimed = await repo.claimPendingItems(10, { userId: U }, NOW);
+    const claimed = await repo.claimPendingItems(10, { userId: U, dailyCap: 40 }, NOW);
     expect(claimed.map((i) => [i.id, i.courseName])).toEqual([
       [items.get("coursework:new")!.id, "Bio"],
       [items.get("coursework:old")!.id, "Bio"],
     ]);
-    expect(await repo.claimPendingItems(10, {}, later(1))).toEqual([]);
+    expect(await repo.claimPendingItems(10, { dailyCap: 40 }, later(1))).toEqual([]);
     const oldId = items.get("coursework:old")!.id;
     expect(await repo.bumpParseAttempt(oldId, "h1")).toBe(1);
-    expect((await repo.claimPendingItems(10, {}, later(2))).map((i) => i.parseAttempts)).toEqual([1]);
+    expect((await repo.claimPendingItems(10, { dailyCap: 40 }, later(2))).map((i) => i.parseAttempts)).toEqual([1]);
     // A stale parse (content rehashed mid-parse, a newer worker re-claimed it) changes nothing.
     const newId = items.get("coursework:new")!.id;
     await repo.upsertItems(U, [item(c, { classroomId: "new", postedAt: "2026-12-03T09:00:00.000Z", contentHash: "h2" })]);
-    expect((await repo.claimPendingItems(10, {}, later(3))).map((i) => i.id)).toEqual([newId]);
+    expect((await repo.claimPendingItems(10, { dailyCap: 40 }, later(3))).map((i) => i.id)).toEqual([newId]);
     const untouched = { parseStatus: "pending", parsedHash: null, parseAttempts: 0, parseStartedAt: later(3).toISOString() };
     expect(await repo.bumpParseAttempt(newId, "h1")).toBe(0);
     await repo.finishParse(newId, "done", "h1");
     expect(state.items.find((i) => i.id === newId)).toMatchObject(untouched);
     await repo.finishParse(oldId, "done", "h1");
     expect(state.items.find((i) => i.id === oldId)).toMatchObject({ parseStatus: "done", parsedHash: "h1", parseStartedAt: null });
-    expect(await repo.claimPendingItems(10, {}, later(30))).toHaveLength(1); // the newer lease expired
+    expect(await repo.claimPendingItems(10, { dailyCap: 40 }, later(30))).toHaveLength(1); // the newer lease expired
     expect(await repo.bumpParseAttempt("00000000-0000-4000-8000-00000000ffff", "h1")).toBe(0);
 
     expect(await repo.reserveParse(U, 1, 10_000, 3_000, NOW)).toBe("ok");
@@ -176,6 +189,28 @@ describe("fakeClassroomRepo", () => {
     expect(await repo.reserveParse(V, 5, 5_500, 3_000, NOW)).toBe("global_cap"); // 3_000 reserved + 3_000
     await repo.recordParseUsage(U, 100, 20, 2_500, 3_000, NOW);
     expect(await repo.reserveParse(V, 5, 5_500, 3_000, NOW)).toBe("ok"); // reconciled to 2_500 actual + 3_000
+  });
+
+  it("claims only items of users with an active connection who are below today's (UTC) parse cap", async () => {
+    const { repo, state } = fakeClassroomRepo();
+    const W = "00000000-0000-4000-8000-000000000003";
+    const ids = new Map<string, string>();
+    for (const user of [U, V, W]) {
+      const c = (await repo.upsertCourses(user, [{ id: `g-${user}`, name: "Bio" }])).get(`g-${user}`)!.id;
+      ids.set(user, (await repo.upsertItems(user, [item(c)])).get("coursework:w1")!.id);
+    }
+    await repo.saveConnection(U, "sealed", []);
+    await repo.saveConnection(V, "sealed", []);
+    await repo.failSync(V, "INVALID_GRANT", true); // needs_reconnect; W has no connection at all
+    expect((await repo.claimPendingItems(10, { dailyCap: 2 }, NOW)).map((i) => i.id)).toEqual([ids.get(U)]);
+
+    state.usage.push({ userId: U, date: "2026-12-05", parses: 2, inputTokens: 0, outputTokens: 0, costMicroUsd: 0 });
+    expect(await repo.claimPendingItems(10, { dailyCap: 2 }, later(30))).toEqual([]);
+    expect((await repo.claimPendingItems(10, { dailyCap: 3 }, later(30))).map((i) => i.id)).toEqual([ids.get(U)]);
+    // The next UTC day starts fresh.
+    expect((await repo.claimPendingItems(10, { dailyCap: 2 }, new Date("2026-12-06T00:30:00.000Z"))).map((i) => i.id)).toEqual([
+      ids.get(U),
+    ]);
   });
 });
 
@@ -189,4 +224,5 @@ describe("fakeTestDetector", () => {
     await expect(d.detect(input)).rejects.toThrow("script exhausted");
     expect(d.calls).toHaveLength(3);
   });
+
 });

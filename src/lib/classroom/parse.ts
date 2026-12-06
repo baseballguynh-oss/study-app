@@ -54,7 +54,7 @@ export async function parsePendingItems(deps: ParseDeps, opts: { limit: number; 
   const pastDeadline = () => clock().getTime() >= deps.deadline;
   if (pastDeadline()) return { ...summary, stoppedBy: "deadline" };
 
-  const items = await repo.claimPendingItems(opts.limit, { userId: opts.userId }, clock());
+  const items = await repo.claimPendingItems(opts.limit, { userId: opts.userId, dailyCap: BACKGROUND_PARSE_DAILY_CAP }, clock());
   const zones = new Map<string, string>();
   const capped = new Set<string>();
   const zoneOf = async (userId: string) => {
@@ -117,15 +117,21 @@ export async function parsePendingItems(deps: ParseDeps, opts: { limit: number; 
     }
 
     const testDate = candidateDate(result.detection, today, postedOn);
-    if (testDate !== null) {
-      await repo.upsertDetectedTest(item.userId, {
+    if (testDate === null) {
+      // This content has no test (any more): drop a candidate an earlier version of the item produced.
+      await repo.clearDetectedCandidate(item.userId, item.id, item.contentHash);
+    } else {
+      const title = typeof result.detection.title === "string" ? result.detection.title : item.title;
+      const candidate = {
         sourceItemId: item.id,
         courseId: item.courseId,
         courseLabel: cleanLine(item.courseName, COURSE_LABEL_MAX) || "Untitled course",
-        title: cleanLine(typeof result.detection.title === "string" ? result.detection.title : item.title, TEST_TITLE_MAX) || "Test",
+        title: cleanLine(title, TEST_TITLE_MAX) || "Test",
         testDate,
         confidence: result.detection.confidence,
-      });
+      };
+      // Only for the content that was parsed: after a rehash this writes nothing.
+      await repo.upsertDetectedTest(item.userId, candidate, item.contentHash);
       summary.candidates += 1;
     }
     await repo.finishParse(item.id, "done", item.contentHash);

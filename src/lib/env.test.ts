@@ -82,4 +82,7 @@ test("AI_BACKGROUND_DAILY_BUDGET_USD is a non-negative number", () => {
   expect(parseServerEnv({ ...valid, AI_BACKGROUND_DAILY_BUDGET_USD: "0" }).AI_BACKGROUND_DAILY_BUDGET_USD).toBe(0);
   expect(() => parseServerEnv({ ...valid, AI_BACKGROUND_DAILY_BUDGET_USD: "-1" })).toThrow(/AI_BACKGROUND_DAILY_BUDGET_USD/);
   expect(() => parseServerEnv({ ...valid, AI_BACKGROUND_DAILY_BUDGET_USD: "abc" })).toThrow(/AI_BACKGROUND_DAILY_BUDGET_USD/);
+  for (const bad of ["Infinity", "-Infinity", "NaN", "  ", "\t\n"]) {
+    expect(() => parseServerEnv({ ...valid, AI_BACKGROUND_DAILY_BUDGET_USD: bad }), bad).toThrow(/AI_BACKGROUND_DAILY_BUDGET_USD/);
+  }
 });

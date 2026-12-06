@@ -206,6 +206,7 @@ export function supabaseClassroomRepo(admin: SupabaseClient): ClassroomRepo {
           p_limit: limit,
           p_user: opts.userId ?? null,
           p_now: now.toISOString(),
+          p_cap: opts.dailyCap,
         })) ?? [];
       if (ids.length === 0) return [];
       const { data, error } = await admin
@@ -244,7 +245,7 @@ export function supabaseClassroomRepo(admin: SupabaseClient): ClassroomRepo {
     async bumpParseAttempt(itemId, contentHash) {
       return (await rpc<number | null>("bump_parse_attempt", { p_item: itemId, p_hash: contentHash })) ?? 0;
     },
-    async upsertDetectedTest(userId, t) {
+    async upsertDetectedTest(userId, t, contentHash) {
       await rpc("upsert_detected_test", {
         p_user: userId,
         p_source_item_id: t.sourceItemId,
@@ -253,7 +254,11 @@ export function supabaseClassroomRepo(admin: SupabaseClient): ClassroomRepo {
         p_title: t.title,
         p_test_date: t.testDate,
         p_confidence: t.confidence,
+        p_hash: contentHash,
       });
+    },
+    async clearDetectedCandidate(userId, sourceItemId, contentHash) {
+      await rpc("clear_detected_candidate", { p_user: userId, p_source_item_id: sourceItemId, p_hash: contentHash });
     },
 
     async reserveParse(userId, cap, budgetMicroUsd, estimateMicroUsd, now) {

@@ -19,8 +19,11 @@ const DetectionSchema = z.object({
   confidence: z.number(),
 });
 
-/** Replaces the "<" of our wrapper tags inside a field so the item can't close or reopen them; all else is unchanged. */
-const neutralize = (text: string) => text.replace(/<(\/?(?:course|item_title|item_text)>)/gi, "\u2039$1");
+/**
+ * Replaces the "<" of our wrapper tags inside a field (any case, with or without inner whitespace) so the item can't
+ * close or reopen them; all else is unchanged.
+ */
+const neutralize = (text: string) => text.replace(/<(?=\s*\/?\s*(?:course|item_title|item_text)\s*>)/gi, "\u2039");
 
 /** The user turn for one item; also measured by the parse step for its cost estimate. */
 export function detectionUserContent(i: DetectorInput): string {

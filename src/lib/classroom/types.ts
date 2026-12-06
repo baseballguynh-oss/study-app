@@ -153,8 +153,11 @@ export interface ClassroomRepo {
    */
   markTurnedIn(userId: string, items: { sourceItemId: string; turnedInAt: string }[]): Promise<void>;
 
-  /** Takes the 10-minute parse lease on up to `limit` pending items; newest posted first. */
-  claimPendingItems(limit: number, opts: { userId?: string }, now: Date): Promise<PendingItem[]>;
+  /**
+   * Takes the 10-minute parse lease on up to `limit` pending items; newest posted first. Only items of users with an
+   * active connection whose background parses today (UTC) are below `dailyCap`.
+   */
+  claimPendingItems(limit: number, opts: { userId?: string; dailyCap: number }, now: Date): Promise<PendingItem[]>;
   /**
    * Records status and parsed_hash and clears the parse lease, only while the item's content_hash still equals
    * `parsedHash` (the claimed PendingItem.contentHash). After a rehash it does nothing.
@@ -165,8 +168,16 @@ export interface ClassroomRepo {
    * the new count. After a rehash it does nothing and returns the current count (0 if the item is gone).
    */
   bumpParseAttempt(itemId: string, contentHash: string): Promise<number>;
-  /** Inserts a candidate; on conflict updates title, test_date and confidence only while still a candidate. */
-  upsertDetectedTest(userId: string, t: DetectedTestUpsert): Promise<void>;
+  /**
+   * Inserts a candidate; on conflict updates title, test_date and confidence only while still a candidate. Only
+   * while the item's content hash still equals `contentHash` (the claimed one); after a rehash it does nothing.
+   */
+  upsertDetectedTest(userId: string, t: DetectedTestUpsert, contentHash: string): Promise<void>;
+  /**
+   * Deletes the item's still-candidate detected test when its current content (`contentHash`) yields none. Never a
+   * confirmed or dismissed test; after a rehash it does nothing.
+   */
+  clearDetectedCandidate(userId: string, sourceItemId: string, contentHash: string): Promise<void>;
 
   reserveParse(userId: string, cap: number, budgetMicroUsd: number, estimateMicroUsd: number, now: Date): Promise<ReserveResult>;
   recordParseUsage(

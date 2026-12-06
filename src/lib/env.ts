@@ -33,7 +33,11 @@ const serverSchema = z
   // Assignment parsing with Claude, and the background-job secret.
   ANTHROPIC_API_KEY: optionalString,
   CLAUDE_PARSE_MODEL: z.preprocess(blankToUndefined, z.string().min(1).default("claude-haiku-5-5")),
-  AI_BACKGROUND_DAILY_BUDGET_USD: z.preprocess(blankToUndefined, z.coerce.number().min(0).default(1)),
+  // Unset or "" means the default; whitespace-only must not coerce to 0, and the budget must be finite.
+  AI_BACKGROUND_DAILY_BUDGET_USD: z.preprocess(
+    (v) => (typeof v === "string" && v !== "" && v.trim() === "" ? Number.NaN : blankToUndefined(v)),
+    z.coerce.number().finite().min(0).default(1),
+  ),
   CRON_SECRET: z.preprocess(blankToUndefined, z.string().min(32, "CRON_SECRET must be at least 32 characters").optional()),
   })
   .superRefine((e, ctx) => {

@@ -28,6 +28,17 @@ const RECONNECT_CODES = new Set(["INVALID_GRANT", "UNAUTHORIZED", "FORBIDDEN"]);
 
 const pad = (n: number, w = 2) => String(n).padStart(w, "0");
 
+/**
+ * Google's raw due as a zone-free string for the content hash ("YYYY-MM-DD", plus " HH:MM" when a time is given,
+ * "" when there is no due), so a change of the student's time zone does not re-pend the item.
+ */
+function rawDueKey(due: GItem["due"]): string {
+  if (!due) return "";
+  const { year, month, day } = due.date;
+  const date = `${pad(year, 4)}-${pad(month)}-${pad(day)}`;
+  return due.time ? `${date} ${pad(due.time.hours ?? 0)}:${pad(due.time.minutes ?? 0)}` : date;
+}
+
 /** Google's due date and time are UTC; a due date without a time means 23:59 in the student's zone. */
 function dueAtOf(due: GItem["due"], timeZone: string): string | null {
   if (!due) return null;
@@ -99,7 +110,7 @@ export async function syncUser(deps: SyncDeps, userId: string, timeZone: string,
         dueAt,
         postedAt: g.postedAt,
         link: safeClassroomLink(g.link),
-        contentHash: contentHash([g.kind, title, body, dueAt]),
+        contentHash: contentHash([g.kind, title, body, g.kind === "coursework" ? rawDueKey(g.due) : ""]),
       });
     }
     const stored = await repo.upsertItems(userId, items);

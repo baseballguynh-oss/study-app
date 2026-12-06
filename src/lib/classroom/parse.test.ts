@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { DETECTION_SYSTEM_PROMPT, detectionUserContent } from "./detector";
 import { BACKGROUND_PARSE_DAILY_CAP, parsePendingItems } from "./parse";
 import { costMicroUsd } from "./pricing";
-import { fakeClassroomRepo, fakeTestDetector, type FakeItem, type FakeUsage } from "./test-fakes";
+import { fakeClassroomRepo, fakeTestDetector, type FakeConnection, type FakeDetectedTest, type FakeItem, type FakeUsage } from "./test-fakes";
 import { DetectorError, type Detection, type DetectorResult } from "./types";
 
 const A = "00000000-0000-4000-8000-00000000000a";
@@ -56,9 +56,21 @@ function setup(
     clock?: () => Date;
     deadline?: number;
     courseNames?: { a?: string; b?: string };
+    tests?: FakeDetectedTest[];
   } = {},
 ) {
+  const connection = (userId: string): FakeConnection => ({
+    userId,
+    sealedToken: "sealed",
+    scopes: [],
+    status: "active",
+    lastSyncedAt: null,
+    syncStartedAt: null,
+    lastError: null,
+  });
   const { repo, state } = fakeClassroomRepo({
+    connections: new Map([A, B].map((u) => [u, connection(u)])),
+    tests: opts.tests,
     courses: [
       { id: COURSE_A, userId: A, classroomId: "ca", name: opts.courseNames?.a ?? "Biology", active: true },
       { id: COURSE_B, userId: B, classroomId: "cb", name: opts.courseNames?.b ?? "Chemistry", active: true },
@@ -182,6 +194,75 @@ describe("parsePendingItems", () => {
     expect(result).toEqual({ parsed: 1, candidates: 0, stoppedBy: "done" });
     expect(state.tests).toEqual([]);
     expect(state.items[0].parseStatus).toBe("done");
+  });
+
+  it("writes the candidate only for the content that was claimed", async () => {
+    const i = item();
+    const { repo, deps } = setup([i], [ok()]);
+    const upsert = vi.spyOn(repo, "upsertDetectedTest");
+    await parsePendingItems(deps, { limit: 20 });
+    expect(upsert).toHaveBeenCalledWith(A, expect.objectContaining({ sourceItemId: i.id }), i.contentHash);
+  });
+
+  it.each([
+    ["isTest false", { isTest: false }],
+    ["confidence 0.4", { confidence: 0.4 }],
+    ["a bad date", { date: "2026-02-30" }],
+    ["a date out of the window", { date: "2026-12-05" }],
+  ])("a re-parse with %s removes the item's earlier candidate but never a confirmed or dismissed test", async (_label, d) => {
+    const [i1, i2, i3] = [item(), item(), item()];
+    const test = (sourceItemId: string, status: FakeDetectedTest["status"], id: string): FakeDetectedTest => ({
+      id,
+      userId: A,
+      sourceItemId,
+      courseId: COURSE_A,
+      courseLabel: "Biology",
+      title: "Old quiz",
+      testDate: "2026-12-11",
+      confidence: 0.8,
+      source: "detected",
+      status,
+    });
+    const tests = [test(i1.id, "candidate", "t1"), test(i2.id, "confirmed", "t2"), test(i3.id, "dismissed", "t3")];
+    const { repo, state, deps } = setup([i1, i2, i3], [ok(d as Partial<Detection>), ok(d as Partial<Detection>), ok(d as Partial<Detection>)], {
+      tests,
+    });
+    const clear = vi.spyOn(repo, "clearDetectedCandidate");
+
+    const result = await parsePendingItems(deps, { limit: 20 });
+
+    expect(result).toMatchObject({ parsed: 3, candidates: 0 });
+    expect(clear.mock.calls.map((c) => c[1]).sort()).toEqual([i1.id, i2.id, i3.id].sort());
+    expect(clear).toHaveBeenCalledWith(A, i1.id, i1.contentHash);
+    expect(state.tests.map((t) => [t.id, t.status])).toEqual([
+      ["t2", "confirmed"],
+      ["t3", "dismissed"],
+    ]);
+    expect(state.items.map((x) => x.parseStatus)).toEqual(["done", "done", "done"]);
+  });
+
+  it("a refusal or a skipped item leaves an earlier candidate alone", async () => {
+    const i1 = item();
+    const i2 = item({ postedAt: "2026-10-01T09:00:00.000Z" }); // over 30 days old: skipped without AI
+    const candidate = (sourceItemId: string, id: string): FakeDetectedTest => ({
+      id,
+      userId: A,
+      sourceItemId,
+      courseId: COURSE_A,
+      courseLabel: "Biology",
+      title: "Old quiz",
+      testDate: "2026-12-11",
+      confidence: 0.8,
+      source: "detected",
+      status: "candidate",
+    });
+    const { repo, state, deps } = setup([i1, i2], [{ kind: "refused", inputTokens: 10, outputTokens: 0 }], {
+      tests: [candidate(i1.id, "t1"), candidate(i2.id, "t2")],
+    });
+    const clear = vi.spyOn(repo, "clearDetectedCandidate");
+    await parsePendingItems(deps, { limit: 20 });
+    expect(clear).not.toHaveBeenCalled();
+    expect(state.tests).toHaveLength(2);
   });
 
   it("accepts posted + 180 days and today as the bounds", async () => {
@@ -314,15 +395,38 @@ describe("parsePendingItems", () => {
     await parsePendingItems(deps, { limit: 20 });
 
     expect(state.items[0]).toMatchObject({ contentHash: "hash-new", parseStatus: "pending", parseAttempts: 0, parsedHash: null });
+    expect(state.tests).toEqual([]); // the stale detection writes no candidate either
   });
 
-  it("on user_cap leaves that user's items pending and still parses another user's items", async () => {
+  it("does not claim the items of a user already at today's cap, and parses another user's items", async () => {
     const a1 = item({ postedAt: "2026-12-04T18:00:00.000Z" });
     const a2 = item({ postedAt: "2026-12-04T17:00:00.000Z" });
     const b1 = item({ userId: B, courseId: COURSE_B, postedAt: "2026-12-04T16:00:00.000Z" });
     const usage: FakeUsage[] = [{ userId: A, date: "2026-12-06", parses: 40, inputTokens: 0, outputTokens: 0, costMicroUsd: 0 }];
     const { repo, state, detector, deps } = setup([a1, a2, b1], [ok()], { usage });
     const reserve = vi.spyOn(repo, "reserveParse");
+
+    const result = await parsePendingItems(deps, { limit: 20 });
+
+    expect(result).toEqual({ parsed: 1, candidates: 1, stoppedBy: "done" });
+    expect(detector.calls).toHaveLength(1);
+    expect(reserve.mock.calls.map((c) => c[0])).toEqual([B]);
+    expect(state.items.find((x) => x.id === a1.id)?.parseStartedAt).toBeNull(); // not leased
+    expect(state.items.find((x) => x.id === a1.id)?.parseStatus).toBe("pending");
+    expect(state.items.find((x) => x.id === a2.id)?.parseStatus).toBe("pending");
+    expect(state.items.find((x) => x.id === b1.id)?.parseStatus).toBe("done");
+    expect(state.tests.map((t) => t.userId)).toEqual([B]);
+  });
+
+  it("on user_cap (reached after the claim) leaves that user's items pending and still parses another user's items", async () => {
+    const a1 = item({ postedAt: "2026-12-04T18:00:00.000Z" });
+    const a2 = item({ postedAt: "2026-12-04T17:00:00.000Z" });
+    const b1 = item({ userId: B, courseId: COURSE_B, postedAt: "2026-12-04T16:00:00.000Z" });
+    const { repo, state, detector, deps } = setup([a1, a2, b1], [ok()]);
+    const realReserve = repo.reserveParse.bind(repo);
+    const reserve = vi
+      .spyOn(repo, "reserveParse")
+      .mockImplementation(async (userId, ...rest) => (userId === A ? "user_cap" : realReserve(userId, ...rest)));
 
     const result = await parsePendingItems(deps, { limit: 20 });
 
@@ -448,7 +552,7 @@ describe("parsePendingItems", () => {
 
     await parsePendingItems(deps, { limit: 1, userId: A });
 
-    expect(claim).toHaveBeenCalledWith(1, { userId: A }, NOW);
+    expect(claim).toHaveBeenCalledWith(1, { userId: A, dailyCap: BACKGROUND_PARSE_DAILY_CAP }, NOW);
     expect(state.items.map((x) => x.parseStatus)).toEqual(["done", "pending", "pending"]);
   });
 

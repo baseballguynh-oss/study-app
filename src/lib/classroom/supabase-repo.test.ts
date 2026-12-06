@@ -316,7 +316,7 @@ describe("parsing", () => {
         },
       ]),
     ]);
-    expect(await repo.claimPendingItems(10, { userId: U }, NOW)).toEqual([
+    expect(await repo.claimPendingItems(10, { userId: U, dailyCap: 40 }, NOW)).toEqual([
       {
         id: I1,
         userId: U,
@@ -332,7 +332,7 @@ describe("parsing", () => {
       },
     ]);
     expect(queries).toEqual([
-      [["rpc", "claim_pending_items", { p_limit: 10, p_user: U, p_now: NOW.toISOString() }]],
+      [["rpc", "claim_pending_items", { p_limit: 10, p_user: U, p_now: NOW.toISOString(), p_cap: 40 }]],
       [
         ["from", "classroom_items"],
         ["select", "id, user_id, kind, title, body, due_at, posted_at, course_id, content_hash, parse_attempts, courses(name)"],
@@ -345,8 +345,8 @@ describe("parsing", () => {
 
   test("claimPendingItems without a user passes p_user null; nothing claimed makes no second query", async () => {
     const { repo, queries } = recorder([ok([])]);
-    expect(await repo.claimPendingItems(3, {}, NOW)).toEqual([]);
-    expect(queries).toEqual([[["rpc", "claim_pending_items", { p_limit: 3, p_user: null, p_now: NOW.toISOString() }]]]);
+    expect(await repo.claimPendingItems(3, { dailyCap: 7 }, NOW)).toEqual([]);
+    expect(queries).toEqual([[["rpc", "claim_pending_items", { p_limit: 3, p_user: null, p_now: NOW.toISOString(), p_cap: 7 }]]]);
   });
 
   test("finishParse is one update guarded by the claimed content hash (a stale parse matches nothing)", async () => {
@@ -372,16 +372,20 @@ describe("parsing", () => {
     ]);
   });
 
-  test("upsertDetectedTest calls upsert_detected_test", async () => {
+  test("upsertDetectedTest calls upsert_detected_test with the claimed content hash", async () => {
     const { repo, queries } = recorder();
-    await repo.upsertDetectedTest(U, {
-      sourceItemId: I1,
-      courseId: C1,
-      courseLabel: "Bio",
-      title: "Unit 3 test",
-      testDate: "2026-12-11",
-      confidence: 0.9,
-    });
+    await repo.upsertDetectedTest(
+      U,
+      {
+        sourceItemId: I1,
+        courseId: C1,
+        courseLabel: "Bio",
+        title: "Unit 3 test",
+        testDate: "2026-12-11",
+        confidence: 0.9,
+      },
+      "h",
+    );
     expect(queries).toEqual([
       [
         [
@@ -395,10 +399,17 @@ describe("parsing", () => {
             p_title: "Unit 3 test",
             p_test_date: "2026-12-11",
             p_confidence: 0.9,
+            p_hash: "h",
           },
         ],
       ],
     ]);
+  });
+
+  test("clearDetectedCandidate calls clear_detected_candidate with the claimed content hash", async () => {
+    const { repo, queries } = recorder();
+    await repo.clearDetectedCandidate(U, I1, "h");
+    expect(queries).toEqual([[["rpc", "clear_detected_candidate", { p_user: U, p_source_item_id: I1, p_hash: "h" }]]]);
   });
 
   test("reserveParse and recordParseUsage call the budget functions", async () => {

@@ -145,7 +145,8 @@ const ms = (s: string) => Date.parse(s);
 /**
  * In-memory ClassroomRepo with the database's rules (see 20261205000001/000002): the 10-minute sync and parse
  * leases (failSync keeps the lease as back-off), course deactivation, change-aware item upserts, the narrow
- * assignment/test upserts, turned-in marking and the background-AI budget. Writes for another user's
+ * assignment/test upserts, turned-in marking and the background-AI budget, and (20261205000003) hash-guarded detected
+ * tests and parse claims limited to active connections below the daily cap. Writes for another user's
  * item or course are skipped (an item upsert against another user's course throws code 23503).
  */
 export function fakeClassroomRepo(seed: Partial<FakeClassroomState> = {}): { repo: ClassroomRepo; state: FakeClassroomState } {
@@ -325,12 +326,17 @@ export function fakeClassroomRepo(seed: Partial<FakeClassroomState> = {}): { rep
     },
 
     async claimPendingItems(limit, opts, now) {
+      const date = now.toISOString().slice(0, 10);
+      const parsable = (userId: string) =>
+        state.connections.get(userId)?.status === "active" &&
+        (state.usage.find((u) => u.userId === userId && u.date === date)?.parses ?? 0) < opts.dailyCap;
       const picked = state.items
         .filter(
           (i) =>
             i.parseStatus === "pending" &&
             leaseFree(i.parseStartedAt, now) &&
-            (opts.userId === undefined || i.userId === opts.userId),
+            (opts.userId === undefined || i.userId === opts.userId) &&
+            parsable(i.userId),
         )
         .sort((a, b) => ms(b.postedAt) - ms(a.postedAt) || a.id.localeCompare(b.id))
         .slice(0, limit);
@@ -363,8 +369,8 @@ export function fakeClassroomRepo(seed: Partial<FakeClassroomState> = {}): { rep
       i.parseStartedAt = null;
       return i.parseAttempts;
     },
-    async upsertDetectedTest(userId, t) {
-      if (!ownItem(userId, t.sourceItemId) || !ownCourse(userId, t.courseId)) return;
+    async upsertDetectedTest(userId, t, contentHash) {
+      if (ownItem(userId, t.sourceItemId)?.contentHash !== contentHash || !ownCourse(userId, t.courseId)) return;
       const existing = state.tests.find((x) => x.sourceItemId === t.sourceItemId);
       if (existing) {
         if (existing.status === "candidate" && existing.userId === userId) {
@@ -373,6 +379,13 @@ export function fakeClassroomRepo(seed: Partial<FakeClassroomState> = {}): { rep
         return;
       }
       state.tests.push({ id: nextId(), userId, ...t, source: "detected", status: "candidate" });
+    },
+    async clearDetectedCandidate(userId, sourceItemId, contentHash) {
+      if (ownItem(userId, sourceItemId)?.contentHash !== contentHash) return;
+      const i = state.tests.findIndex(
+        (x) => x.sourceItemId === sourceItemId && x.userId === userId && x.status === "candidate" && x.source === "detected",
+      );
+      if (i >= 0) state.tests.splice(i, 1);
     },
 
     async reserveParse(userId, cap, budgetMicroUsd, estimateMicroUsd, now) {

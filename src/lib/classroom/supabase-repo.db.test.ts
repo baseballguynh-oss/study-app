@@ -426,6 +426,12 @@ describe("upsertClassroomAssignments and markTurnedIn", () => {
 });
 
 describe("parsing", () => {
+  const CAP = { dailyCap: 40 };
+  beforeEach(async () => {
+    await repo.saveConnection(a, "v1.iv.tag.ct", []);
+    await repo.saveConnection(b, "v1.iv.tag.ct", []);
+  });
+
   test("claimPendingItems leases pending items newest first with the course name; finishParse and bumpParseAttempt clear the lease", async () => {
     const c = await course(a, "g1", "Biology");
     const items = await repo.upsertItems(a, [
@@ -435,7 +441,7 @@ describe("parsing", () => {
     const cb = await course(b);
     await repo.upsertItems(b, [itemOf(cb)]);
 
-    const claimed = await repo.claimPendingItems(10, { userId: a }, NOW);
+    const claimed = await repo.claimPendingItems(10, { userId: a, ...CAP }, NOW);
     expect(claimed).toEqual([
       {
         id: items.get("announcement:new")!.id,
@@ -452,13 +458,13 @@ describe("parsing", () => {
       },
       expect.objectContaining({ id: items.get("coursework:old")!.id, dueAt: "2026-12-10T23:59:00.000Z" }),
     ]);
-    expect(await repo.claimPendingItems(10, { userId: a }, later(1))).toEqual([]); // leased
-    expect((await repo.claimPendingItems(10, {}, later(1))).map((i) => i.userId)).toEqual([b]);
+    expect(await repo.claimPendingItems(10, { userId: a, ...CAP }, later(1))).toEqual([]); // leased
+    expect((await repo.claimPendingItems(10, CAP, later(1))).map((i) => i.userId)).toEqual([b]);
 
     const oldId = items.get("coursework:old")!.id;
     expect(await repo.bumpParseAttempt(oldId, "h1")).toBe(1);
     expect(await parseState(oldId)).toMatchObject({ parse_status: "pending", parse_attempts: 1, parse_started_at: null });
-    expect((await repo.claimPendingItems(10, { userId: a }, later(2))).map((i) => i.parseAttempts)).toEqual([1]);
+    expect((await repo.claimPendingItems(10, { userId: a, ...CAP }, later(2))).map((i) => i.parseAttempts)).toEqual([1]);
 
     await repo.finishParse(oldId, "done", "h1");
     expect(await parseState(oldId)).toMatchObject({ parse_status: "done", parse_started_at: null });
@@ -468,13 +474,13 @@ describe("parsing", () => {
   test("a stale parse (content rehashed mid-parse) changes nothing: not the status, the attempts or the newer lease", async () => {
     const c = await course();
     const id = (await repo.upsertItems(a, [itemOf(c)])).get("coursework:w1")!.id;
-    const [claimed] = await repo.claimPendingItems(10, { userId: a }, NOW);
+    const [claimed] = await repo.claimPendingItems(10, { userId: a, ...CAP }, NOW);
     expect(claimed.contentHash).toBe("h1");
 
     // A sync lands mid-parse with new content (which also clears the lease), then the stale parse finishes.
     expect((await repo.upsertItems(a, [itemOf(c, { contentHash: "h2" })])).get("coursework:w1")?.changed).toBe(true);
     // A newer worker claims the new content.
-    expect((await repo.claimPendingItems(10, { userId: a }, later(1))).map((i) => [i.id, i.contentHash])).toEqual([[id, "h2"]]);
+    expect((await repo.claimPendingItems(10, { userId: a, ...CAP }, later(1))).map((i) => [i.id, i.contentHash])).toEqual([[id, "h2"]]);
     const untouched = { parse_status: "pending", parsed_hash: null, parse_attempts: 0, parse_started_at: later(1) };
     const row = async () =>
       (
@@ -506,23 +512,54 @@ describe("parsing", () => {
         )
       )[0];
 
-    await repo.upsertDetectedTest(a, t);
+    await repo.upsertDetectedTest(a, t, "h1");
     expect(await stored()).toMatchObject({ title: "Unit 3 test", test_date: "2026-12-11", status: "candidate", source: "detected", course_label: "Bio", course_id: courseId });
     expect((await stored()).confidence).toBeCloseTo(0.8);
 
-    await repo.upsertDetectedTest(a, { ...t, title: "Unit 3 exam", testDate: "2026-12-12", confidence: 0.9 });
+    await repo.upsertDetectedTest(a, { ...t, title: "Stale", testDate: "2026-12-13", confidence: 0.9 }, "h0");
+    expect(await stored()).toMatchObject({ title: "Unit 3 test", test_date: "2026-12-11" }); // stale hash: no-op
+    await repo.upsertDetectedTest(a, { ...t, title: "Unit 3 exam", testDate: "2026-12-12", confidence: 0.9 }, "h1");
     expect(await stored()).toMatchObject({ title: "Unit 3 exam", test_date: "2026-12-12", status: "candidate" });
 
     await q("update tests set status = 'confirmed', test_date = '2026-12-15' where source_item_id = $1", [itemId]);
-    await repo.upsertDetectedTest(a, { ...t, title: "Changed again", testDate: "2026-12-20", confidence: 0.5 });
+    await repo.upsertDetectedTest(a, { ...t, title: "Changed again", testDate: "2026-12-20", confidence: 0.5 }, "h1");
     expect(await stored()).toMatchObject({ title: "Unit 3 exam", test_date: "2026-12-15", status: "confirmed" });
     expect(await q("select id from tests")).toHaveLength(1);
   });
 
   test("upsertDetectedTest ignores another user's source item", async () => {
     const { courseId, itemId } = await seedItem(b);
-    await repo.upsertDetectedTest(a, { sourceItemId: itemId, courseId, courseLabel: "Bio", title: "X", testDate: "2026-12-11", confidence: 0.8 });
+    await repo.upsertDetectedTest(a, { sourceItemId: itemId, courseId, courseLabel: "Bio", title: "X", testDate: "2026-12-11", confidence: 0.8 }, "h1");
     expect(await q("select id from tests")).toEqual([]);
+  });
+
+  test("clearDetectedCandidate deletes the item's candidate for the current hash only, never a confirmed or dismissed test", async () => {
+    const { courseId, itemId } = await seedItem();
+    const t = { sourceItemId: itemId, courseId, courseLabel: "Bio", title: "Unit 3 test", testDate: "2026-12-11", confidence: 0.8 };
+    await repo.upsertDetectedTest(a, t, "h1");
+    await repo.clearDetectedCandidate(a, itemId, "h0");
+    await repo.clearDetectedCandidate(b, itemId, "h1");
+    expect(await q("select status from tests")).toEqual([{ status: "candidate" }]);
+    await repo.clearDetectedCandidate(a, itemId, "h1");
+    expect(await q("select id from tests")).toEqual([]);
+    for (const status of ["confirmed", "dismissed"]) {
+      await repo.upsertDetectedTest(a, t, "h1");
+      await q("update tests set status = $2 where source_item_id = $1", [itemId, status]);
+      await repo.clearDetectedCandidate(a, itemId, "h1");
+      expect(await q("select status from tests")).toEqual([{ status }]);
+      await q("delete from tests");
+    }
+  });
+
+  test("claimPendingItems skips users without an active connection or at today's cap", async () => {
+    await repo.failSync(b, "INVALID_GRANT", true);
+    const ia = (await seedItem(a)).itemId;
+    await seedItem(b);
+    expect((await repo.claimPendingItems(10, CAP, NOW)).map((i) => i.id)).toEqual([ia]);
+    await q("update classroom_items set parse_started_at = null");
+    await q("insert into background_ai_usage(user_id, usage_date, parses) values ($1, '2026-12-05', 2)", [a]);
+    expect(await repo.claimPendingItems(10, { dailyCap: 2 }, NOW)).toEqual([]);
+    expect((await repo.claimPendingItems(10, { dailyCap: 3 }, NOW)).map((i) => i.id)).toEqual([ia]);
   });
 
   test("reserveParse and recordParseUsage reach the budget functions with their exact names and args", async () => {
@@ -547,7 +584,8 @@ test("the repo's new functions are service_role only", async () => {
       () => db.query("select upsert_classroom_assignments($1, '[]'::jsonb)", [a]),
       () => db.query("select mark_turned_in($1, '[]'::jsonb)", [a]),
       () => db.query("select bump_parse_attempt($1, 'h1')", [itemId]),
-      () => db.query("select upsert_detected_test($1, $2, null, null, 'x', '2026-12-11', 0.5)", [a, itemId]),
+      () => db.query("select upsert_detected_test($1, $2, null, null, 'x', '2026-12-11', 0.5, 'h1')", [a, itemId]),
+      () => db.query("select clear_detected_candidate($1, $2, 'h1')", [a, itemId]),
     ];
     for (const attempt of attempts) await expect(attempt()).rejects.toMatchObject({ code: "42501" });
   }

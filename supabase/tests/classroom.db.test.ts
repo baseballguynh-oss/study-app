@@ -353,11 +353,17 @@ describe("sync lease", () => {
   });
 });
 
+const claimItems = async (c: pg.Client, limit: number, user: string | null, now: string, cap = 40) =>
+  (await c.query<{ u: string }>("select u from claim_pending_items($1, $2, $3, $4) u", [limit, user, now, cap])).rows.map(
+    (r) => r.u,
+  );
+
 describe("item parse lease", () => {
-  const claim = async (c: pg.Client, limit: number, user: string | null, now: string) =>
-    (await c.query<{ u: string }>("select u from claim_pending_items($1, $2, $3) u", [limit, user, now])).rows.map(
-      (r) => r.u,
-    );
+  const claim = (c: pg.Client, limit: number, user: string | null, now: string) => claimItems(c, limit, user, now);
+  beforeEach(async () => {
+    await addConnection(a);
+    await addConnection(b);
+  });
 
   test("two concurrent claims return disjoint ids", async () => {
     const course = await addCourse(a);
@@ -402,11 +408,11 @@ describe("item parse lease", () => {
   test("execute is denied to students and anon", async () => {
     for (const who of [a, null]) {
       await asUser(db, who);
-      await expect(db.query("select claim_pending_items(5, null, now())")).rejects.toMatchObject({ code: "42501" });
+      await expect(db.query("select claim_pending_items(5, null, now(), 40)")).rejects.toMatchObject({ code: "42501" });
       await resetRole(db);
     }
     await asService(db);
-    await db.query("select claim_pending_items(5, null, now())");
+    await db.query("select claim_pending_items(5, null, now(), 40)");
   });
 });
 
@@ -563,4 +569,96 @@ test("students and anon cannot call the classroom functions or read the budget",
   expect((await db.query("select reserve_background_parse($1, 2, 1000, 1, now()) r", [a])).rows[0].r).toBe("ok");
   await db.query("select record_background_ai($1, 1, 1, 1, 1, now())", [a]);
   await db.query("select claim_sync_batch(5, now())");
+});
+
+describe("parse claims skip users who cannot be parsed", () => {
+  test("only users with an active connection have items claimed", async () => {
+    const c = await insertUser(db);
+    const ia = await addItem(a, await addCourse(a));
+    await addItem(b, await addCourse(b));
+    await addItem(c, await addCourse(c));
+    await addConnection(a);
+    await addConnection(b, { status: "needs_reconnect" });
+    // c has no connection at all.
+    expect(await claimItems(db, 10, null, NOW)).toEqual([ia]);
+    expect(await claimItems(db, 10, b, NOW)).toEqual([]);
+    expect(await claimItems(db, 10, c, NOW)).toEqual([]);
+    const leased = await db.query("select id from classroom_items where parse_started_at is not null");
+    expect(leased.rows.map((r) => r.id)).toEqual([ia]);
+    expect(await claimItems(db, 10, null, at(NOW, 30))).toEqual([ia]); // b's and c's items are never claimed
+  });
+
+  test("a user at today's (UTC) parse cap is skipped; yesterday's usage does not count", async () => {
+    const ia = await addItem(a, await addCourse(a));
+    const ib = await addItem(b, await addCourse(b));
+    await addConnection(a);
+    await addConnection(b);
+    await db.query("insert into background_ai_usage(user_id, usage_date, parses) values ($1, '2026-12-05', 40)", [a]);
+    await db.query("insert into background_ai_usage(user_id, usage_date, parses) values ($1, '2026-12-04', 40)", [b]);
+    expect(await claimItems(db, 10, null, NOW, 40)).toEqual([ib]);
+    expect(await claimItems(db, 10, a, at(NOW, 30), 41)).toEqual([ia]); // below a higher cap
+    // The next UTC day starts fresh.
+    await db.query("update classroom_items set parse_started_at = null");
+    expect(await claimItems(db, 10, a, "2026-12-06T00:30:00Z", 40)).toEqual([ia]);
+  });
+});
+
+describe("detected tests follow the claimed content", () => {
+  async function seedItem(user = a) {
+    const courseId = await addCourse(user);
+    const itemId = await addItem(user, courseId); // content_hash 'h'
+    return { courseId, itemId };
+  }
+  const upsert = (user: string, itemId: string, courseId: string, title: string, hash: string) =>
+    db.query("select upsert_detected_test($1, $2, $3, 'Bio', $4, '2026-12-11', 0.8, $5)", [user, itemId, courseId, title, hash]);
+  const clear = (user: string, itemId: string, hash: string) =>
+    db.query("select clear_detected_candidate($1, $2, $3)", [user, itemId, hash]);
+  const testsOf = async (itemId: string) =>
+    (await db.query("select title, status from tests where source_item_id = $1", [itemId])).rows;
+
+  test("upsert_detected_test with a stale hash is a no-op, for an insert and an update", async () => {
+    const { courseId, itemId } = await seedItem();
+    await upsert(a, itemId, courseId, "Stale", "old");
+    expect(await testsOf(itemId)).toEqual([]);
+    await upsert(a, itemId, courseId, "Unit 3 test", "h");
+    expect(await testsOf(itemId)).toEqual([{ title: "Unit 3 test", status: "candidate" }]);
+    await upsert(a, itemId, courseId, "Stale again", "old");
+    expect(await testsOf(itemId)).toEqual([{ title: "Unit 3 test", status: "candidate" }]);
+  });
+
+  test("clear_detected_candidate deletes the item's candidate only for the current hash and owner", async () => {
+    const { courseId, itemId } = await seedItem();
+    await upsert(a, itemId, courseId, "Unit 3 test", "h");
+    await clear(a, itemId, "old");
+    expect(await testsOf(itemId)).toHaveLength(1);
+    await clear(b, itemId, "h");
+    expect(await testsOf(itemId)).toHaveLength(1);
+    await clear(a, itemId, "h");
+    expect(await testsOf(itemId)).toEqual([]);
+  });
+
+  test("clear_detected_candidate never touches a confirmed or dismissed test", async () => {
+    for (const status of ["confirmed", "dismissed"]) {
+      const { courseId, itemId } = await seedItem();
+      await upsert(a, itemId, courseId, "Unit 3 test", "h");
+      await db.query("update tests set status = $2 where source_item_id = $1", [itemId, status]);
+      await clear(a, itemId, "h");
+      expect(await testsOf(itemId)).toEqual([{ title: "Unit 3 test", status }]);
+    }
+  });
+
+  test("students and anon cannot call them", async () => {
+    const { courseId, itemId } = await seedItem();
+    for (const who of [a, null]) {
+      await asUser(db, who);
+      await expect(upsert(a, itemId, courseId, "X", "h")).rejects.toMatchObject({ code: "42501" });
+      await expect(clear(a, itemId, "h")).rejects.toMatchObject({ code: "42501" });
+      await resetRole(db);
+    }
+    await asService(db);
+    await upsert(a, itemId, courseId, "X", "h");
+    await clear(a, itemId, "h");
+    await resetRole(db);
+    expect(await testsOf(itemId)).toEqual([]);
+  });
 });

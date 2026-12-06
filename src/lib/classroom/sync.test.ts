@@ -195,6 +195,26 @@ describe("syncUser", () => {
     expect([...second].filter(([, v]) => v.changed).map(([k]) => k)).toEqual(["coursework:w1"]);
   });
 
+  it("a time zone change keeps an untimed item unchanged (the hash covers Google's raw due, not the resolved one)", async () => {
+    const t = setup(seed({ coursework: { c1: [work("w1", { due: { date: { year: 2026, month: 12, day: 10 } } })] } }));
+    await t.run("America/Los_Angeles");
+    await t.run("Europe/Berlin");
+    const second: Map<string, { changed: boolean }> = await t.spies.upsertItems.mock.results[1].value;
+    expect(second.get("coursework:w1")?.changed).toBe(false);
+    // The stored due still follows the student's current zone (23:59 CET = 22:59 UTC).
+    expect(t.state.items[0].dueAt).toBe("2026-12-10T22:59:00.000Z");
+  });
+
+  it("the content hash still distinguishes a due time from no due time", async () => {
+    const s = seed({ coursework: { c1: [work("w1", { due: { date: { year: 2026, month: 12, day: 10 } } })] } });
+    const t = setup(s);
+    await t.run();
+    s.coursework = { c1: [work("w1", { due: { date: { year: 2026, month: 12, day: 10 }, time: {} } })] };
+    await t.run();
+    const second: Map<string, { changed: boolean }> = await t.spies.upsertItems.mock.results[1].value;
+    expect(second.get("coursework:w1")?.changed).toBe(true);
+  });
+
   it("INVALID_GRANT gives needs_reconnect with no course calls", async () => {
     const t = setup();
     t.gateway.failWith("refreshAccessToken", new GoogleError("INVALID_GRANT"));
