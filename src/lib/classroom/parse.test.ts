@@ -1,3 +1,4 @@
+import { APIConnectionError, APIError } from "@anthropic-ai/sdk";
 import { describe, expect, it, vi } from "vitest";
 import { DETECTION_SYSTEM_PROMPT, detectionUserContent } from "./detector";
 import { BACKGROUND_PARSE_DAILY_CAP, parsePendingItems } from "./parse";
@@ -250,15 +251,16 @@ describe("parsePendingItems", () => {
   it("logs only a safe code for an arbitrary error", async () => {
     const leaky = Object.assign(new Error("Quiz next Friday leaked"), { code: "contains spaces and text" });
     const { deps, logs } = setup([item()], [leaky]);
-    await parsePendingItems(deps, { limit: 20 });
+    const result = await parsePendingItems(deps, { limit: 20 });
+    expect(result.stoppedBy).toBe("api_error");
     expect(logs).toHaveLength(1);
     expect(logs[0]).toMatch(CODE);
     expect(logs[0]).not.toContain("Quiz");
   });
 
-  it("marks the item failed on the third throw", async () => {
+  it("marks the item failed on the third DetectorError", async () => {
     const i = item();
-    const { state, deps } = setup([i], [new Error("1"), new Error("2"), new Error("3")]);
+    const { state, deps } = setup([i], [new DetectorError("BAD_OUTPUT"), new DetectorError("BAD_OUTPUT"), new DetectorError("BAD_OUTPUT")]);
     const later = (m: number) => new Date(NOW.getTime() + m * 60_000);
 
     for (const [n, m] of [[1, 0], [2, 1], [3, 2]] as const) {
@@ -267,6 +269,51 @@ describe("parsePendingItems", () => {
     }
     expect(state.items[0].parseStatus).toBe("failed");
     expect(state.items[0].parsedHash).toBe(i.contentHash);
+  });
+
+  it.each([
+    ["an API status error", () => new APIError(401, undefined, "invalid x-api-key", new Headers())],
+    ["a connection error", () => new APIConnectionError({ message: "connection refused" })],
+    ["an unknown error", () => new Error("boom")],
+  ])("stops the run on %s without bumping or finishing the item", async (_label, makeError) => {
+    const a1 = item({ postedAt: "2026-12-04T18:00:00.000Z" });
+    const a2 = item({ postedAt: "2026-12-04T17:00:00.000Z" });
+    const b1 = item({ userId: B, courseId: COURSE_B, postedAt: "2026-12-04T16:00:00.000Z" });
+    const { repo, state, detector, deps, logs } = setup([a1, a2, b1], [makeError(), ok(), ok()]);
+    const record = vi.spyOn(repo, "recordParseUsage");
+    const bump = vi.spyOn(repo, "bumpParseAttempt");
+    const finish = vi.spyOn(repo, "finishParse");
+    const reserve = vi.spyOn(repo, "reserveParse");
+
+    const result = await parsePendingItems(deps, { limit: 20 });
+
+    expect(result).toEqual({ parsed: 0, candidates: 0, stoppedBy: "api_error" });
+    expect(detector.calls).toHaveLength(1);
+    expect(reserve).toHaveBeenCalledTimes(1);
+    expect(bump).not.toHaveBeenCalled();
+    expect(finish).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
+    expect(state.usage[0].costMicroUsd).toBe(reserve.mock.calls[0][3]);
+    for (const x of state.items) expect(x).toMatchObject({ parseStatus: "pending", parseAttempts: 0 });
+    expect(state.tests).toEqual([]);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatch(CODE);
+  });
+
+  it("does not finish an item whose content was rehashed during detection", async () => {
+    const i = item();
+    const { state, detector, deps } = setup([i], [ok()]);
+    const detect = detector.detect.bind(detector);
+    detector.detect = async (input) => {
+      const r = await detect(input);
+      // A concurrent sync stores new content: new hash, back to pending with attempts reset.
+      Object.assign(state.items[0], { contentHash: "hash-new", parseStatus: "pending", parseAttempts: 0, parseStartedAt: null });
+      return r;
+    };
+
+    await parsePendingItems(deps, { limit: 20 });
+
+    expect(state.items[0]).toMatchObject({ contentHash: "hash-new", parseStatus: "pending", parseAttempts: 0, parsedHash: null });
   });
 
   it("on user_cap leaves that user's items pending and still parses another user's items", async () => {

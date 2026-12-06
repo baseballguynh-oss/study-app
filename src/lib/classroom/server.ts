@@ -25,9 +25,9 @@ export function getClassroomGateway(): ClassroomGateway | null {
   });
 }
 
-/** The Claude test detector, or null when ANTHROPIC_API_KEY is not set. */
+/** The Claude test detector, or null when ANTHROPIC_API_KEY is not set. Timeout and retries keep one call inside a job's deadline. */
 export function getTestDetector(): TestDetector | null {
   const config = parserConfig();
   if (!config) return null;
-  return claudeTestDetector(new Anthropic({ apiKey: config.apiKey }), config.model);
+  return claudeTestDetector(new Anthropic({ apiKey: config.apiKey, timeout: 20_000, maxRetries: 1 }), config.model);
 }

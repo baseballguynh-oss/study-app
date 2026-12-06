@@ -1,9 +1,10 @@
+import { APIError } from "@anthropic-ai/sdk";
 import { errorLogFields } from "@/lib/log-error";
 import { addDays, isValidDateString, localDateOf, resolveTimeZone } from "@/lib/time/local";
 import { DETECTION_SYSTEM_PROMPT, detectionUserContent } from "./detector";
 import { costMicroUsd } from "./pricing";
 import { cleanLine } from "./text";
-import type { ClassroomRepo, Detection, DetectorInput, PendingItem, TestDetector } from "./types";
+import { DetectorError, type ClassroomRepo, type Detection, type DetectorInput, type PendingItem, type TestDetector } from "./types";
 
 /** Background parses per user per UTC day. */
 export const BACKGROUND_PARSE_DAILY_CAP = 40;
@@ -19,7 +20,7 @@ export type ParseDeps = {
   deadline: number;
   clock: () => Date;
 };
-export type ParseSummary = { parsed: number; candidates: number; stoppedBy: "done" | "global_cap" | "deadline" };
+export type ParseSummary = { parsed: number; candidates: number; stoppedBy: "done" | "global_cap" | "deadline" | "api_error" };
 
 const MAX_ATTEMPTS = 3;
 const MAX_OUTPUT_TOKENS = 1024;
@@ -43,7 +44,8 @@ function candidateDate(d: Detection, today: string, postedOn: string): string | 
 
 /**
  * Runs the test detector over claimed pending items within the per-user cap and the global daily budget, and upserts
- * test candidates. Items left unprocessed (user cap, global cap, deadline) stay pending; their lease expires.
+ * test candidates. Items left unprocessed (user cap, global cap, deadline, API error) stay pending; their lease
+ * expires. Only a DetectorError counts against an item's attempts.
  * Logs carry codes only, never item text or model output.
  */
 export async function parsePendingItems(deps: ParseDeps, opts: { limit: number; userId?: string }): Promise<ParseSummary> {
@@ -96,9 +98,11 @@ export async function parsePendingItems(deps: ParseDeps, opts: { limit: number; 
     try {
       result = await detector.detect(input);
     } catch (e) {
-      // The reservation stays as the charge for this call.
-      const fields = errorLogFields(e);
-      log(fields.code ?? fields.name);
+      // Nothing is recorded: the reservation stays as the charge for this call.
+      log(errorCode(e));
+      // Anything but a bad answer for this item (auth, credit, rate limit, outage, unknown) is systemic: stop the run
+      // and leave the item pending for its lease to expire, rather than burning its attempts.
+      if (!(e instanceof DetectorError)) return { ...summary, stoppedBy: "api_error" };
       const attempts = await repo.bumpParseAttempt(item.id, item.contentHash);
       if (attempts >= MAX_ATTEMPTS) await repo.finishParse(item.id, "failed", item.contentHash);
       continue;
@@ -127,6 +131,13 @@ export async function parsePendingItems(deps: ParseDeps, opts: { limit: number; 
     await repo.finishParse(item.id, "done", item.contentHash);
   }
   return summary;
+}
+
+/** A short code for logs: the HTTP status for an API error, else a safe error code or name. Never the message. */
+function errorCode(e: unknown): string {
+  if (e instanceof APIError && Number.isInteger(e.status)) return `API_${e.status}`;
+  const fields = errorLogFields(e);
+  return fields.code ?? fields.name;
 }
 
 /** Past-due coursework and announcements posted over 30 days before today need no AI. */
