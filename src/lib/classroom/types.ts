@@ -106,7 +106,7 @@ export type ReserveResult = "ok" | "user_cap" | "global_cap";
  * method that takes a userId scopes its writes to that user. Every database error throws (codes only in logs).
  */
 export interface ClassroomRepo {
-  /** Stores the sealed refresh token; (re)connecting makes the connection active and clears last_error. */
+  /** Stores the sealed refresh token; (re)connecting makes the connection active and clears last_error and the lease. */
   saveConnection(userId: string, sealedToken: string, scopes: string[]): Promise<void>;
   getConnection(userId: string): Promise<Connection | null>;
   deleteConnection(userId: string): Promise<void>;
@@ -129,23 +129,30 @@ export interface ClassroomRepo {
    * (attempts 0, lease cleared). An unchanged item keeps its parse state.
    */
   upsertItems(userId: string, items: ItemUpsert[]): Promise<Map<string, { id: string; changed: boolean }>>;
-  /** Inserts source='classroom'; on conflict updates only title, due_at, course_label and course_id. */
+  /**
+   * Inserts source='classroom'; on conflict updates only title, due_at, course_label and course_id, and never a
+   * hidden assignment.
+   */
   upsertClassroomAssignments(userId: string, rows: AssignmentUpsert[]): Promise<void>;
   /**
-   * Sets turned_in_at on items not yet marked, and completes their assignment only where completed_at is null.
-   * Items already marked are left alone (a student who unchecked "done" stays unchecked).
+   * Sets turned_in_at on items not yet marked that have a visible (not hidden) synced assignment, and completes
+   * that assignment only where completed_at is null. Items already marked are left alone (a student who unchecked
+   * "done" stays unchecked); an item without an assignment stays unmarked until one exists.
    */
   markTurnedIn(userId: string, items: { sourceItemId: string; turnedInAt: string }[]): Promise<void>;
 
   /** Takes the 10-minute parse lease on up to `limit` pending items; newest posted first. */
   claimPendingItems(limit: number, opts: { userId?: string }, now: Date): Promise<PendingItem[]>;
   /**
-   * Clears the parse lease. Records status and parsed_hash only while the item's content_hash still equals
-   * `parsedHash` (the claimed PendingItem.contentHash); if the content changed mid-parse the item stays pending.
+   * Records status and parsed_hash and clears the parse lease, only while the item's content_hash still equals
+   * `parsedHash` (the claimed PendingItem.contentHash). After a rehash it does nothing.
    */
   finishParse(itemId: string, status: ParseStatus, parsedHash: string): Promise<void>;
-  /** Increments parse_attempts and clears the parse lease; returns the new count (0 if the item is gone). */
-  bumpParseAttempt(itemId: string): Promise<number>;
+  /**
+   * Increments parse_attempts and clears the parse lease while content_hash still equals `contentHash`; returns
+   * the new count. After a rehash it does nothing and returns the current count (0 if the item is gone).
+   */
+  bumpParseAttempt(itemId: string, contentHash: string): Promise<number>;
   /** Inserts a candidate; on conflict updates title, test_date and confidence only while still a candidate. */
   upsertDetectedTest(userId: string, t: DetectedTestUpsert): Promise<void>;
 

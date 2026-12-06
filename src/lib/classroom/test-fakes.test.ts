@@ -58,8 +58,9 @@ describe("fakeClassroomRepo", () => {
     await repo.failSync(U, "INVALID_GRANT", true);
     expect((await repo.getConnection(U))?.status).toBe("needs_reconnect");
     expect(await repo.claimSyncBatch(5, later(10_000))).toEqual([]); // inactive
-    await repo.saveConnection(U, "sealed2", ["s"]);
-    expect(state.connections.get(U)).toMatchObject({ status: "active", lastError: null });
+    await repo.saveConnection(U, "sealed2", ["s"]); // reconnect clears the error and the back-off lease
+    expect(state.connections.get(U)).toMatchObject({ status: "active", lastError: null, syncStartedAt: null });
+    expect(await repo.claimUserSync(U, 0, later(6))).toBe(true);
     await repo.deleteConnection(U);
     expect(await repo.getConnection(U)).toBeNull();
   });
@@ -90,21 +91,39 @@ describe("fakeClassroomRepo", () => {
     await expect(repo.upsertItems(U, [item(theirs, { classroomId: "w2" })])).rejects.toMatchObject({ code: "23503" });
   });
 
-  it("assignments keep hidden/completed state; markTurnedIn completes once; detected tests stay put once confirmed", async () => {
+  it("assignments keep completed state and hidden rows untouched; markTurnedIn completes once; detected tests stay put once confirmed", async () => {
     const { repo, state } = fakeClassroomRepo();
     const c = (await repo.upsertCourses(U, [{ id: "g1", name: "Bio" }])).get("g1")!.id;
-    const itemId = (await repo.upsertItems(U, [item(c)])).get("coursework:w1")!.id;
+    const ids = await repo.upsertItems(U, [item(c), item(c, { classroomId: "w2" }), item(c, { classroomId: "w3" })]);
+    const itemId = ids.get("coursework:w1")!.id;
     const row = { sourceItemId: itemId, courseId: c, courseLabel: "Bio", title: "Essay", dueAt: "2026-12-10T23:59:00.000Z" };
     await repo.upsertClassroomAssignments(U, [row]);
     await repo.upsertClassroomAssignments(V, [row]); // not V's item: skipped
     expect(state.assignments).toHaveLength(1);
     await repo.markTurnedIn(U, [{ sourceItemId: itemId, turnedInAt: "2026-12-04T08:00:00.000Z" }]);
     expect(state.assignments[0]).toMatchObject({ source: "classroom", completedAt: "2026-12-04T08:00:00.000Z" });
-    state.assignments[0].completedAt = null;
-    state.assignments[0].hiddenAt = "2026-12-05T00:00:00.000Z";
+    state.assignments[0].completedAt = null; // the student unchecks "done"
     await repo.markTurnedIn(U, [{ sourceItemId: itemId, turnedInAt: "2026-12-05T08:00:00.000Z" }]);
     await repo.upsertClassroomAssignments(U, [{ ...row, title: "Essay v2" }]);
-    expect(state.assignments[0]).toMatchObject({ title: "Essay v2", completedAt: null, hiddenAt: "2026-12-05T00:00:00.000Z" });
+    expect(state.assignments[0]).toMatchObject({ title: "Essay v2", completedAt: null });
+
+    // A hidden assignment: the upsert does not change it and markTurnedIn neither completes it nor marks its item.
+    const w2 = ids.get("coursework:w2")!.id;
+    await repo.upsertClassroomAssignments(U, [{ ...row, sourceItemId: w2 }]);
+    const hidden = state.assignments.find((a) => a.sourceItemId === w2)!;
+    hidden.hiddenAt = "2026-12-05T00:00:00.000Z";
+    await repo.upsertClassroomAssignments(U, [{ ...row, sourceItemId: w2, title: "Changed" }]);
+    await repo.markTurnedIn(U, [{ sourceItemId: w2, turnedInAt: "2026-12-05T08:00:00.000Z" }]);
+    expect(hidden).toMatchObject({ title: "Essay", completedAt: null });
+    expect(state.items.find((i) => i.id === w2)?.turnedInAt).toBeNull();
+
+    // No assignment yet: the item stays unmarked, so the assignment a later sync creates is completed.
+    const w3 = ids.get("coursework:w3")!.id;
+    await repo.markTurnedIn(U, [{ sourceItemId: w3, turnedInAt: "2026-12-05T08:00:00.000Z" }]);
+    expect(state.items.find((i) => i.id === w3)?.turnedInAt).toBeNull();
+    await repo.upsertClassroomAssignments(U, [{ ...row, sourceItemId: w3 }]);
+    await repo.markTurnedIn(U, [{ sourceItemId: w3, turnedInAt: "2026-12-05T08:00:00.000Z" }]);
+    expect(state.assignments.find((a) => a.sourceItemId === w3)?.completedAt).toBe("2026-12-05T08:00:00.000Z");
 
     const t = { sourceItemId: itemId, courseId: c, courseLabel: "Bio", title: "Test", testDate: "2026-12-11", confidence: 0.8 };
     await repo.upsertDetectedTest(U, t);
@@ -131,17 +150,20 @@ describe("fakeClassroomRepo", () => {
     ]);
     expect(await repo.claimPendingItems(10, {}, later(1))).toEqual([]);
     const oldId = items.get("coursework:old")!.id;
-    expect(await repo.bumpParseAttempt(oldId)).toBe(1);
+    expect(await repo.bumpParseAttempt(oldId, "h1")).toBe(1);
     expect((await repo.claimPendingItems(10, {}, later(2))).map((i) => i.parseAttempts)).toEqual([1]);
-    // A stale parse (content rehashed mid-parse) records nothing and leaves the item pending.
+    // A stale parse (content rehashed mid-parse, a newer worker re-claimed it) changes nothing.
     const newId = items.get("coursework:new")!.id;
     await repo.upsertItems(U, [item(c, { classroomId: "new", postedAt: "2026-12-03T09:00:00.000Z", contentHash: "h2" })]);
+    expect((await repo.claimPendingItems(10, {}, later(3))).map((i) => i.id)).toEqual([newId]);
+    const untouched = { parseStatus: "pending", parsedHash: null, parseAttempts: 0, parseStartedAt: later(3).toISOString() };
+    expect(await repo.bumpParseAttempt(newId, "h1")).toBe(0);
     await repo.finishParse(newId, "done", "h1");
-    expect(state.items.find((i) => i.id === newId)).toMatchObject({ parseStatus: "pending", parsedHash: null, parseStartedAt: null });
+    expect(state.items.find((i) => i.id === newId)).toMatchObject(untouched);
     await repo.finishParse(oldId, "done", "h1");
     expect(state.items.find((i) => i.id === oldId)).toMatchObject({ parseStatus: "done", parsedHash: "h1", parseStartedAt: null });
-    expect(await repo.claimPendingItems(10, {}, later(30))).toHaveLength(1); // the rehashed one is pending again
-    expect(await repo.bumpParseAttempt("00000000-0000-4000-8000-00000000ffff")).toBe(0);
+    expect(await repo.claimPendingItems(10, {}, later(30))).toHaveLength(1); // the newer lease expired
+    expect(await repo.bumpParseAttempt("00000000-0000-4000-8000-00000000ffff", "h1")).toBe(0);
 
     expect(await repo.reserveParse(U, 1, 10_000, 3_000, NOW)).toBe("ok");
     expect(await repo.reserveParse(U, 1, 10_000, 3_000, NOW)).toBe("user_cap");

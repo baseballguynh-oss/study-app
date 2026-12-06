@@ -194,9 +194,11 @@ describe("connections and the sync lease", () => {
     expect(await connection(a)).toMatchObject({ status: "needs_reconnect", last_error: "INVALID_GRANT" });
     expect((await connection(a)).sync_started_at?.toISOString()).toBe(NOW.toISOString()); // kept as back-off
 
+    // Reconnecting clears the error and the back-off lease, so the new connection can sync immediately.
     await repo.saveConnection(a, "v1.new", ["s"]);
-    expect(await connection(a)).toMatchObject({ status: "active", last_error: null });
+    expect(await connection(a)).toMatchObject({ status: "active", last_error: null, sync_started_at: null });
     expect((await repo.getConnection(a))?.sealedToken).toBe("v1.new");
+    expect(await repo.claimUserSync(a, 0, later(1))).toBe(true);
 
     await repo.deleteConnection(a);
     expect(await repo.getConnection(a)).toBeNull();
@@ -324,20 +326,31 @@ const assignment = async (itemId: string) =>
   )[0];
 
 describe("upsertClassroomAssignments and markTurnedIn", () => {
-  test("the assignment upsert inserts a classroom row and later leaves hidden_at and completed_at alone", async () => {
+  test("the assignment upsert inserts a classroom row and later updates the synced fields but leaves completed_at alone", async () => {
     const { courseId, itemId } = await seedItem();
     const row = { sourceItemId: itemId, courseId, courseLabel: "Bio", title: "Essay", dueAt: "2026-12-10T23:59:00.000Z" };
     await repo.upsertClassroomAssignments(a, [row]);
     expect(await assignment(itemId)).toMatchObject({ title: "Essay", source: "classroom", hidden_at: null, completed_at: null });
 
-    await q("update assignments set hidden_at = $2, completed_at = $2 where source_item_id = $1", [itemId, "2026-12-06T00:00:00Z"]);
+    await q("update assignments set completed_at = $2 where source_item_id = $1", [itemId, "2026-12-06T00:00:00Z"]);
     await repo.upsertClassroomAssignments(a, [{ ...row, title: "Essay v2", courseLabel: "Biology", dueAt: "2026-12-11T23:59:00.000Z" }]);
     const after = await assignment(itemId);
-    expect(after).toMatchObject({ title: "Essay v2", course_label: "Biology" });
+    expect(after).toMatchObject({ title: "Essay v2", course_label: "Biology", hidden_at: null });
     expect(after.due_at.toISOString()).toBe("2026-12-11T23:59:00.000Z");
-    expect(after.hidden_at?.toISOString()).toBe("2026-12-06T00:00:00.000Z");
     expect(after.completed_at?.toISOString()).toBe("2026-12-06T00:00:00.000Z");
     expect(await q("select id from assignments")).toHaveLength(1);
+  });
+
+  test("the assignment upsert never touches a hidden assignment", async () => {
+    const { courseId, itemId } = await seedItem();
+    const row = { sourceItemId: itemId, courseId, courseLabel: "Bio", title: "Essay", dueAt: "2026-12-10T23:59:00.000Z" };
+    await repo.upsertClassroomAssignments(a, [row]);
+    await q("update assignments set hidden_at = $2 where source_item_id = $1", [itemId, "2026-12-06T00:00:00Z"]);
+    await repo.upsertClassroomAssignments(a, [{ ...row, title: "Essay v2", courseLabel: "Biology", dueAt: "2026-12-11T23:59:00.000Z" }]);
+    const after = await assignment(itemId);
+    expect(after).toMatchObject({ title: "Essay", course_label: "Bio", completed_at: null });
+    expect(after.due_at.toISOString()).toBe("2026-12-10T23:59:00.000Z");
+    expect(after.hidden_at?.toISOString()).toBe("2026-12-06T00:00:00.000Z");
   });
 
   test("the assignment upsert ignores a source item that belongs to another user", async () => {
@@ -380,6 +393,33 @@ describe("upsertClassroomAssignments and markTurnedIn", () => {
     expect(rows.find((r) => r.id === mine.itemId)?.turned_in_at).not.toBeNull();
     expect(rows.find((r) => r.id === theirs.itemId)?.turned_in_at).toBeNull();
   });
+
+  const turnedIn = async (itemId: string) =>
+    (await q<{ turned_in_at: Date | null }>("select turned_in_at from classroom_items where id = $1", [itemId]))[0].turned_in_at;
+
+  test("markTurnedIn never completes a hidden assignment, and leaves its item unmarked", async () => {
+    const { courseId, itemId } = await seedItem();
+    await repo.upsertClassroomAssignments(a, [
+      { sourceItemId: itemId, courseId, courseLabel: "Bio", title: "Essay", dueAt: "2026-12-10T23:59:00.000Z" },
+    ]);
+    await q("update assignments set hidden_at = '2026-12-03T00:00:00Z' where source_item_id = $1", [itemId]);
+    await repo.markTurnedIn(a, [{ sourceItemId: itemId, turnedInAt: "2026-12-04T08:00:00.000Z" }]);
+    expect((await assignment(itemId)).completed_at).toBeNull();
+    expect(await turnedIn(itemId)).toBeNull();
+  });
+
+  test("markTurnedIn leaves an item with no assignment unmarked, so the assignment a later sync creates is completed", async () => {
+    const { courseId, itemId } = await seedItem();
+    await repo.markTurnedIn(a, [{ sourceItemId: itemId, turnedInAt: "2026-12-04T08:00:00.000Z" }]);
+    expect(await turnedIn(itemId)).toBeNull();
+
+    await repo.upsertClassroomAssignments(a, [
+      { sourceItemId: itemId, courseId, courseLabel: "Bio", title: "Essay", dueAt: "2026-12-10T23:59:00.000Z" },
+    ]);
+    await repo.markTurnedIn(a, [{ sourceItemId: itemId, turnedInAt: "2026-12-04T08:00:00.000Z" }]);
+    expect((await assignment(itemId)).completed_at?.toISOString()).toBe("2026-12-04T08:00:00.000Z");
+    expect((await turnedIn(itemId))?.toISOString()).toBe("2026-12-04T08:00:00.000Z");
+  });
 });
 
 describe("parsing", () => {
@@ -413,16 +453,16 @@ describe("parsing", () => {
     expect((await repo.claimPendingItems(10, {}, later(1))).map((i) => i.userId)).toEqual([b]);
 
     const oldId = items.get("coursework:old")!.id;
-    expect(await repo.bumpParseAttempt(oldId)).toBe(1);
+    expect(await repo.bumpParseAttempt(oldId, "h1")).toBe(1);
     expect(await parseState(oldId)).toMatchObject({ parse_status: "pending", parse_attempts: 1, parse_started_at: null });
     expect((await repo.claimPendingItems(10, { userId: a }, later(2))).map((i) => i.parseAttempts)).toEqual([1]);
 
     await repo.finishParse(oldId, "done", "h1");
     expect(await parseState(oldId)).toMatchObject({ parse_status: "done", parse_started_at: null });
-    expect(await repo.bumpParseAttempt(randomUUID())).toBe(0);
+    expect(await repo.bumpParseAttempt(randomUUID(), "h1")).toBe(0);
   });
 
-  test("a parse that finishes after the content changed does not record its outcome: the new content stays pending", async () => {
+  test("a stale parse (content rehashed mid-parse) changes nothing: not the status, the attempts or the newer lease", async () => {
     const c = await course();
     const id = (await repo.upsertItems(a, [itemOf(c)])).get("coursework:w1")!.id;
     const [claimed] = await repo.claimPendingItems(10, { userId: a }, NOW);
@@ -430,17 +470,24 @@ describe("parsing", () => {
 
     // A sync lands mid-parse with new content (which also clears the lease), then the stale parse finishes.
     expect((await repo.upsertItems(a, [itemOf(c, { contentHash: "h2" })])).get("coursework:w1")?.changed).toBe(true);
-    await q("update classroom_items set parse_started_at = $2 where id = $1", [id, later(1).toISOString()]); // re-leased
+    // A newer worker claims the new content.
+    expect((await repo.claimPendingItems(10, { userId: a }, later(1))).map((i) => [i.id, i.contentHash])).toEqual([[id, "h2"]]);
+    const untouched = { parse_status: "pending", parsed_hash: null, parse_attempts: 0, parse_started_at: later(1) };
+    const row = async () =>
+      (
+        await q("select parse_status, parsed_hash, parse_attempts, parse_started_at from classroom_items where id = $1", [id])
+      )[0];
+
+    expect(await repo.bumpParseAttempt(id, claimed.contentHash)).toBe(0); // the current count; nothing bumped
+    expect(await row()).toEqual(untouched);
     for (const status of ["done", "skipped", "failed"] as const) {
       await repo.finishParse(id, status, claimed.contentHash);
-      const [row] = await q<{ parse_status: string; parsed_hash: string | null; parse_started_at: Date | null }>(
-        "select parse_status, parsed_hash, parse_started_at from classroom_items where id = $1",
-        [id],
-      );
-      expect(row).toEqual({ parse_status: "pending", parsed_hash: null, parse_started_at: null });
+      expect(await row()).toEqual(untouched);
     }
-    expect((await repo.claimPendingItems(10, { userId: a }, later(2))).map((i) => [i.id, i.contentHash])).toEqual([[id, "h2"]]);
 
+    // The newer worker's own outcome lands.
+    expect(await repo.bumpParseAttempt(id, "h2")).toBe(1);
+    expect(await row()).toMatchObject({ parse_attempts: 1, parse_started_at: null });
     await repo.finishParse(id, "skipped", "h2");
     expect(await parseState(id)).toMatchObject({ parse_status: "skipped", parse_started_at: null });
   });
@@ -496,7 +543,7 @@ test("the repo's new functions are service_role only", async () => {
       () => db.query("select * from upsert_classroom_items($1, '[]'::jsonb)", [a]),
       () => db.query("select upsert_classroom_assignments($1, '[]'::jsonb)", [a]),
       () => db.query("select mark_turned_in($1, '[]'::jsonb)", [a]),
-      () => db.query("select bump_parse_attempt($1)", [itemId]),
+      () => db.query("select bump_parse_attempt($1, 'h1')", [itemId]),
       () => db.query("select upsert_detected_test($1, $2, null, null, 'x', '2026-12-11', 0.5)", [a, itemId]),
     ];
     for (const attempt of attempts) await expect(attempt()).rejects.toMatchObject({ code: "42501" });

@@ -175,7 +175,7 @@ export function fakeClassroomRepo(seed: Partial<FakeClassroomState> = {}): { rep
         scopes: [...scopes],
         status: "active",
         lastSyncedAt: prev?.lastSyncedAt ?? null,
-        syncStartedAt: prev?.syncStartedAt ?? null,
+        syncStartedAt: null,
         lastError: null,
       });
     },
@@ -292,7 +292,7 @@ export function fakeClassroomRepo(seed: Partial<FakeClassroomState> = {}): { rep
         const fields = { title: r.title, dueAt: r.dueAt, courseLabel: r.courseLabel, courseId: r.courseId };
         const existing = state.assignments.find((a) => a.sourceItemId === r.sourceItemId);
         if (existing) {
-          if (existing.userId === userId) Object.assign(existing, fields);
+          if (existing.userId === userId && existing.hiddenAt === null) Object.assign(existing, fields);
         } else {
           state.assignments.push({
             id: nextId(),
@@ -309,10 +309,10 @@ export function fakeClassroomRepo(seed: Partial<FakeClassroomState> = {}): { rep
     async markTurnedIn(userId, items) {
       for (const t of items) {
         const item = ownItem(userId, t.sourceItemId);
-        if (!item || item.turnedInAt !== null) continue;
+        const a = state.assignments.find((x) => x.sourceItemId === t.sourceItemId && x.userId === userId);
+        if (!item || item.turnedInAt !== null || !a || a.hiddenAt !== null) continue;
         item.turnedInAt = t.turnedInAt;
-        const a = state.assignments.find((x) => x.sourceItemId === item.id && x.userId === userId);
-        if (a && a.completedAt === null) a.completedAt = t.turnedInAt;
+        if (a.completedAt === null) a.completedAt = t.turnedInAt;
       }
     },
 
@@ -345,13 +345,12 @@ export function fakeClassroomRepo(seed: Partial<FakeClassroomState> = {}): { rep
     },
     async finishParse(itemId, status, parsedHash) {
       const i = state.items.find((x) => x.id === itemId);
-      if (!i) return;
-      i.parseStartedAt = null;
-      if (i.contentHash === parsedHash) Object.assign(i, { parseStatus: status, parsedHash });
+      if (i && i.contentHash === parsedHash) Object.assign(i, { parseStatus: status, parsedHash, parseStartedAt: null });
     },
-    async bumpParseAttempt(itemId) {
+    async bumpParseAttempt(itemId, contentHash) {
       const i = state.items.find((x) => x.id === itemId);
       if (!i) return 0;
+      if (i.contentHash !== contentHash) return i.parseAttempts;
       i.parseAttempts += 1;
       i.parseStartedAt = null;
       return i.parseAttempts;

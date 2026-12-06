@@ -52,7 +52,15 @@ export function supabaseClassroomRepo(admin: SupabaseClient): ClassroomRepo {
   return {
     async saveConnection(userId, sealedToken, scopes) {
       const { error } = await admin.from("google_connections").upsert(
-        { user_id: userId, encrypted_refresh_token: sealedToken, scopes, status: "active", last_error: null },
+        // A reconnect also clears the error and the back-off lease, so it can sync immediately.
+        {
+          user_id: userId,
+          encrypted_refresh_token: sealedToken,
+          scopes,
+          status: "active",
+          last_error: null,
+          sync_started_at: null,
+        },
         { onConflict: "user_id" },
       );
       check(error, "saveConnection");
@@ -210,21 +218,17 @@ export function supabaseClassroomRepo(admin: SupabaseClient): ClassroomRepo {
       );
     },
     async finishParse(itemId, status, parsedHash) {
-      // Records the outcome only for the content that was parsed. If a sync changed the content meanwhile, the item
-      // is pending again for the new content: just release this parse's lease.
-      const { data, error } = await admin
+      // Only for the content that was parsed. After a rehash this matches nothing: the sync already reset the item
+      // to pending and cleared this parse's lease, and the lease may now belong to a newer worker.
+      const { error } = await admin
         .from("classroom_items")
         .update({ parse_status: status, parsed_hash: parsedHash, parse_started_at: null })
         .eq("id", itemId)
-        .eq("content_hash", parsedHash)
-        .select("id");
+        .eq("content_hash", parsedHash);
       check(error, "finishParse");
-      if ((data?.length ?? 0) > 0) return;
-      const { error: releaseError } = await admin.from("classroom_items").update({ parse_started_at: null }).eq("id", itemId);
-      check(releaseError, "finishParse");
     },
-    async bumpParseAttempt(itemId) {
-      return (await rpc<number | null>("bump_parse_attempt", { p_item: itemId })) ?? 0;
+    async bumpParseAttempt(itemId, contentHash) {
+      return (await rpc<number | null>("bump_parse_attempt", { p_item: itemId, p_hash: contentHash })) ?? 0;
     },
     async upsertDetectedTest(userId, t) {
       await rpc("upsert_detected_test", {

@@ -41,7 +41,7 @@ const NOW = new Date("2026-12-05T12:00:00.000Z");
 const ok = (data: unknown): Response => ({ data, error: null });
 
 describe("connections", () => {
-  test("saveConnection upserts the sealed token on user_id, active with last_error cleared", async () => {
+  test("saveConnection upserts the sealed token on user_id, active with last_error and the lease cleared", async () => {
     const { repo, queries } = recorder();
     await repo.saveConnection(U, "v1.sealed", ["s1", "s2"]);
     expect(queries).toEqual([
@@ -49,7 +49,14 @@ describe("connections", () => {
         ["from", "google_connections"],
         [
           "upsert",
-          { user_id: U, encrypted_refresh_token: "v1.sealed", scopes: ["s1", "s2"], status: "active", last_error: null },
+          {
+            user_id: U,
+            encrypted_refresh_token: "v1.sealed",
+            scopes: ["s1", "s2"],
+            status: "active",
+            last_error: null,
+            sync_started_at: null,
+          },
           { onConflict: "user_id" },
         ],
       ],
@@ -321,8 +328,8 @@ describe("parsing", () => {
     expect(queries).toEqual([[["rpc", "claim_pending_items", { p_limit: 3, p_user: null, p_now: NOW.toISOString() }]]]);
   });
 
-  test("finishParse records the outcome only while the content hash still matches; otherwise it only clears the lease", async () => {
-    const { repo, queries } = recorder([ok([{ id: I1 }]), ok([]), ok(null)]);
+  test("finishParse is one update guarded by the claimed content hash (a stale parse matches nothing)", async () => {
+    const { repo, queries } = recorder();
     await repo.finishParse(I1, "done", "h");
     await repo.finishParse(I1, "failed", "stale");
     const guarded = (status: string, hash: string) => [
@@ -330,22 +337,17 @@ describe("parsing", () => {
       ["update", { parse_status: status, parsed_hash: hash, parse_started_at: null }],
       ["eq", "id", I1],
       ["eq", "content_hash", hash],
-      ["select", "id"],
     ];
-    expect(queries).toEqual([
-      guarded("done", "h"),
-      guarded("failed", "stale"),
-      [["from", "classroom_items"], ["update", { parse_started_at: null }], ["eq", "id", I1]],
-    ]);
+    expect(queries).toEqual([guarded("done", "h"), guarded("failed", "stale")]);
   });
 
-  test("bumpParseAttempt returns the new count, or 0 when the item is gone", async () => {
+  test("bumpParseAttempt passes the claimed hash and returns the count, or 0 when the item is gone", async () => {
     const { repo, queries } = recorder([ok(2), ok(null)]);
-    expect(await repo.bumpParseAttempt(I1)).toBe(2);
-    expect(await repo.bumpParseAttempt(I1)).toBe(0);
+    expect(await repo.bumpParseAttempt(I1, "h")).toBe(2);
+    expect(await repo.bumpParseAttempt(I1, "h")).toBe(0);
     expect(queries).toEqual([
-      [["rpc", "bump_parse_attempt", { p_item: I1 }]],
-      [["rpc", "bump_parse_attempt", { p_item: I1 }]],
+      [["rpc", "bump_parse_attempt", { p_item: I1, p_hash: "h" }]],
+      [["rpc", "bump_parse_attempt", { p_item: I1, p_hash: "h" }]],
     ]);
   });
 

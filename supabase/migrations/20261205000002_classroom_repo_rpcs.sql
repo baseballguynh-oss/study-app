@@ -60,7 +60,8 @@ $$;
 
 -- Upserts synced assignments (p_rows: [{source_item_id, course_id, course_label, title, due_at}]). Inserts
 -- source='classroom'; on conflict updates only title, due_at, course_label and course_id, never hidden_at or
--- completed_at. Rows whose item or course is not the user's are skipped.
+-- completed_at, and never a row the student hid (sync never touches a hidden assignment). Rows whose item or
+-- course is not the user's are skipped.
 create function public.upsert_classroom_assignments(p_user uuid, p_rows jsonb)
 returns void
 language sql
@@ -78,12 +79,14 @@ as $$
     due_at = excluded.due_at,
     course_label = excluded.course_label,
     course_id = excluded.course_id
-  where a.user_id = p_user
+  where a.user_id = p_user and a.hidden_at is null
 $$;
 
--- Marks the user's items turned in (p_items: [{source_item_id, turned_in_at}]). Only items not yet marked are
--- set, and only their assignments are completed, where completed_at is still null. An item marked before is left
--- alone, so a student who unchecked "done" stays unchecked on later syncs.
+-- Marks the user's items turned in (p_items: [{source_item_id, turned_in_at}]). An item is marked only if it is
+-- not marked yet and has a visible (not hidden) synced assignment; that assignment is completed where
+-- completed_at is still null. An item marked before is left alone, so a student who unchecked "done" stays
+-- unchecked on later syncs; an item with no assignment yet stays unmarked, so the assignment a later sync creates
+-- is still completed the first time it is seen turned in. A hidden assignment is never touched.
 create function public.mark_turned_in(p_user uuid, p_items jsonb)
 returns void
 language sql
@@ -99,23 +102,36 @@ as $$
     update public.classroom_items i set turned_in_at = x.turned_in_at
     from input x
     where i.id = x.source_item_id and i.user_id = p_user and i.turned_in_at is null
+      and exists (
+        select 1 from public.assignments a
+        where a.source_item_id = i.id and a.user_id = p_user and a.hidden_at is null
+      )
     returning i.id, i.turned_in_at
   )
   update public.assignments a set completed_at = m.turned_in_at
   from marked m
-  where a.source_item_id = m.id and a.user_id = p_user and a.completed_at is null
+  where a.source_item_id = m.id and a.user_id = p_user and a.completed_at is null and a.hidden_at is null
 $$;
 
--- Counts a failed parse attempt and clears the parse lease; returns the new count (null if the item is gone).
-create function public.bump_parse_attempt(p_item uuid)
+-- Counts a failed parse attempt and clears the parse lease, only while the item still has the content that was
+-- claimed (p_hash); returns the new count. After a rehash it is a no-op (the sync already reset attempts and the
+-- lease, which may now be a newer worker's) and returns the current count; 0 if the item is gone.
+create function public.bump_parse_attempt(p_item uuid, p_hash text)
 returns int
 language sql
 security definer
 set search_path = public
 as $$
-  update public.classroom_items set parse_attempts = parse_attempts + 1, parse_started_at = null
-  where id = p_item
-  returning parse_attempts
+  with bumped as (
+    update public.classroom_items set parse_attempts = parse_attempts + 1, parse_started_at = null
+    where id = p_item and content_hash = p_hash
+    returning parse_attempts
+  )
+  select coalesce(
+    (select parse_attempts from bumped),
+    (select i.parse_attempts from public.classroom_items i where i.id = p_item),
+    0
+  )
 $$;
 
 -- Inserts a detected test candidate for one of the user's items; on conflict updates title, test_date and
@@ -153,7 +169,7 @@ revoke execute on function public.upsert_classroom_assignments(uuid, jsonb) from
 grant execute on function public.upsert_classroom_assignments(uuid, jsonb) to service_role;
 revoke execute on function public.mark_turned_in(uuid, jsonb) from public, anon, authenticated;
 grant execute on function public.mark_turned_in(uuid, jsonb) to service_role;
-revoke execute on function public.bump_parse_attempt(uuid) from public, anon, authenticated;
-grant execute on function public.bump_parse_attempt(uuid) to service_role;
+revoke execute on function public.bump_parse_attempt(uuid, text) from public, anon, authenticated;
+grant execute on function public.bump_parse_attempt(uuid, text) to service_role;
 revoke execute on function public.upsert_detected_test(uuid, uuid, uuid, text, text, date, real) from public, anon, authenticated;
 grant execute on function public.upsert_detected_test(uuid, uuid, uuid, text, text, date, real) to service_role;
