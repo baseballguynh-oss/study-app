@@ -3,10 +3,13 @@ import {
   type ClassroomGateway,
   type ClassroomRepo,
   type Connection,
+  type DetectorInput,
+  type DetectorResult,
   type GCourse,
   type GItem,
   type GSubmission,
   type ParseStatus,
+  type TestDetector,
 } from "./types";
 
 export type FakeSeed = {
@@ -388,4 +391,24 @@ export function fakeClassroomRepo(seed: Partial<FakeClassroomState> = {}): { rep
     },
   };
   return { repo, state };
+}
+
+// ---- TestDetector fake ----
+
+export type FakeTestDetector = TestDetector & { calls: DetectorInput[] };
+
+/** Plays `script` in order, one entry per detect call: a DetectorResult is returned, an Error is thrown. */
+export function fakeTestDetector(script: (DetectorResult | Error)[]): FakeTestDetector {
+  const calls: DetectorInput[] = [];
+  let n = 0;
+  return {
+    calls,
+    async detect(input) {
+      calls.push(input);
+      const step = script[n++];
+      if (step === undefined) throw new Error("fakeTestDetector: script exhausted");
+      if (step instanceof Error) throw step;
+      return step;
+    },
+  };
 }

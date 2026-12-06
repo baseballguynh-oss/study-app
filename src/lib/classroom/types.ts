@@ -166,3 +166,34 @@ export interface ClassroomRepo {
     now: Date,
   ): Promise<void>;
 }
+
+// ---- Test detection ----
+
+export type DetectorInput = {
+  courseName: string;
+  kind: "coursework" | "announcement";
+  title: string;
+  body: string;
+  /** YYYY-MM-DD in the student's zone. */
+  postedOn: string;
+  /** e.g. "Tuesday". */
+  weekday: string;
+};
+export type Detection = { isTest: boolean; title: string | null; date: string | null; confidence: number };
+export type DetectorResult =
+  | { kind: "ok"; detection: Detection; inputTokens: number; outputTokens: number }
+  | { kind: "refused"; inputTokens: number; outputTokens: number };
+export interface TestDetector {
+  /** Throws DetectorError / API errors; never put item text or model output in a message. */
+  detect(input: DetectorInput): Promise<DetectorResult>;
+}
+
+export type DetectorErrorCode = "BAD_OUTPUT";
+
+/** Carries a code only; the message is fixed and never contains the item text or the model output. */
+export class DetectorError extends Error {
+  constructor(readonly code: DetectorErrorCode) {
+    super("The test detector returned an unusable response");
+    this.name = "DetectorError";
+  }
+}

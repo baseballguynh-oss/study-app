@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fakeClassroomGateway, fakeClassroomRepo } from "./test-fakes";
-import { GoogleError, type ItemUpsert } from "./types";
+import { fakeClassroomGateway, fakeClassroomRepo, fakeTestDetector } from "./test-fakes";
+import { DetectorError, GoogleError, type ItemUpsert } from "./types";
 
 describe("fakeClassroomGateway", () => {
   it("serves seeded data, records calls and fails per course", async () => {
@@ -170,5 +170,17 @@ describe("fakeClassroomRepo", () => {
     expect(await repo.reserveParse(V, 5, 5_500, 3_000, NOW)).toBe("global_cap"); // 3_000 reserved + 3_000
     await repo.recordParseUsage(U, 100, 20, 2_500, 3_000, NOW);
     expect(await repo.reserveParse(V, 5, 5_500, 3_000, NOW)).toBe("ok"); // reconciled to 2_500 actual + 3_000
+  });
+});
+
+describe("fakeTestDetector", () => {
+  const input = { courseName: "Bio", kind: "announcement" as const, title: "t", body: "b", postedOn: "2026-12-01", weekday: "Tuesday" };
+  it("plays the script in order, recording inputs and throwing Errors", async () => {
+    const ok = { kind: "refused" as const, inputTokens: 1, outputTokens: 2 };
+    const d = fakeTestDetector([ok, new DetectorError("BAD_OUTPUT")]);
+    expect(await d.detect(input)).toBe(ok);
+    await expect(d.detect(input)).rejects.toMatchObject({ code: "BAD_OUTPUT" });
+    await expect(d.detect(input)).rejects.toThrow("script exhausted");
+    expect(d.calls).toHaveLength(3);
   });
 });
