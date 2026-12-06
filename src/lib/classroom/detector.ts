@@ -1,4 +1,4 @@
-import type Anthropic from "@anthropic-ai/sdk";
+import Anthropic, { APIError } from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { DetectorError, type DetectorInput, type TestDetector } from "./types";
@@ -19,26 +19,37 @@ const DetectionSchema = z.object({
   confidence: z.number(),
 });
 
+/** Replaces the "<" of our wrapper tags inside a field so the item can't close or reopen them; all else is unchanged. */
+const neutralize = (text: string) => text.replace(/<(\/?(?:course|item_title|item_text)>)/gi, "\u2039$1");
+
 function userContent(i: DetectorInput): string {
   return [
-    `Course: <course>${i.courseName}</course>`,
+    `Course: <course>${neutralize(i.courseName)}</course>`,
     `Kind: ${i.kind}`,
     `Posted: ${i.weekday} ${i.postedOn}`,
-    `<item_title>${i.title}</item_title>`,
-    `<item_text>${i.body}</item_text>`,
+    `<item_title>${neutralize(i.title)}</item_title>`,
+    `<item_text>${neutralize(i.body)}</item_text>`,
   ].join("\n");
 }
 
 export function claudeTestDetector(client: Anthropic, model: string): TestDetector {
   return {
     async detect(input) {
-      const response = await client.messages.parse({
-        model,
-        max_tokens: 1024,
-        system: DETECTION_SYSTEM_PROMPT,
-        messages: [{ role: "user", content: userContent(input) }],
-        output_config: { format: zodOutputFormat(DetectionSchema), effort: "low" },
-      });
+      let response;
+      try {
+        response = await client.messages.parse({
+          model,
+          max_tokens: 1024,
+          system: DETECTION_SYSTEM_PROMPT,
+          messages: [{ role: "user", content: userContent(input) }],
+          output_config: { format: zodOutputFormat(DetectionSchema), effort: "low" },
+        });
+      } catch (error) {
+        // API/network errors propagate (the caller retries). Anything else is the SDK failing to parse the model text;
+        // its message embeds model output, so drop it entirely (no cause, no text).
+        if (error instanceof APIError) throw error;
+        throw new DetectorError("BAD_OUTPUT");
+      }
       const inputTokens = response.usage.input_tokens;
       const outputTokens = response.usage.output_tokens;
       if (response.stop_reason === "refusal") return { kind: "refused", inputTokens, outputTokens };
