@@ -139,8 +139,11 @@ export interface ClassroomRepo {
 
   /** Takes the 10-minute parse lease on up to `limit` pending items; newest posted first. */
   claimPendingItems(limit: number, opts: { userId?: string }, now: Date): Promise<PendingItem[]>;
-  /** Clears the parse lease. */
-  finishParse(itemId: string, status: ParseStatus, parsedHash: string | null): Promise<void>;
+  /**
+   * Clears the parse lease. Records status and parsed_hash only while the item's content_hash still equals
+   * `parsedHash` (the claimed PendingItem.contentHash); if the content changed mid-parse the item stays pending.
+   */
+  finishParse(itemId: string, status: ParseStatus, parsedHash: string): Promise<void>;
   /** Increments parse_attempts and clears the parse lease; returns the new count (0 if the item is gone). */
   bumpParseAttempt(itemId: string): Promise<number>;
   /** Inserts a candidate; on conflict updates title, test_date and confidence only while still a candidate. */

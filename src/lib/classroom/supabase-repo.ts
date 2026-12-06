@@ -210,11 +210,18 @@ export function supabaseClassroomRepo(admin: SupabaseClient): ClassroomRepo {
       );
     },
     async finishParse(itemId, status, parsedHash) {
-      const { error } = await admin
+      // Records the outcome only for the content that was parsed. If a sync changed the content meanwhile, the item
+      // is pending again for the new content: just release this parse's lease.
+      const { data, error } = await admin
         .from("classroom_items")
         .update({ parse_status: status, parsed_hash: parsedHash, parse_started_at: null })
-        .eq("id", itemId);
+        .eq("id", itemId)
+        .eq("content_hash", parsedHash)
+        .select("id");
       check(error, "finishParse");
+      if ((data?.length ?? 0) > 0) return;
+      const { error: releaseError } = await admin.from("classroom_items").update({ parse_started_at: null }).eq("id", itemId);
+      check(releaseError, "finishParse");
     },
     async bumpParseAttempt(itemId) {
       return (await rpc<number | null>("bump_parse_attempt", { p_item: itemId })) ?? 0;

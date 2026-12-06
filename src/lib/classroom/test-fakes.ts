@@ -345,7 +345,9 @@ export function fakeClassroomRepo(seed: Partial<FakeClassroomState> = {}): { rep
     },
     async finishParse(itemId, status, parsedHash) {
       const i = state.items.find((x) => x.id === itemId);
-      if (i) Object.assign(i, { parseStatus: status, parsedHash, parseStartedAt: null });
+      if (!i) return;
+      i.parseStartedAt = null;
+      if (i.contentHash === parsedHash) Object.assign(i, { parseStatus: status, parsedHash });
     },
     async bumpParseAttempt(itemId) {
       const i = state.items.find((x) => x.id === itemId);

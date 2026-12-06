@@ -118,7 +118,7 @@ describe("fakeClassroomRepo", () => {
   });
 
   it("claims pending items with a lease, newest first, and keeps the parse budget", async () => {
-    const { repo } = fakeClassroomRepo();
+    const { repo, state } = fakeClassroomRepo();
     const c = (await repo.upsertCourses(U, [{ id: "g1", name: "Bio" }])).get("g1")!.id;
     const items = await repo.upsertItems(U, [
       item(c, { classroomId: "old" }),
@@ -133,8 +133,14 @@ describe("fakeClassroomRepo", () => {
     const oldId = items.get("coursework:old")!.id;
     expect(await repo.bumpParseAttempt(oldId)).toBe(1);
     expect((await repo.claimPendingItems(10, {}, later(2))).map((i) => i.parseAttempts)).toEqual([1]);
+    // A stale parse (content rehashed mid-parse) records nothing and leaves the item pending.
+    const newId = items.get("coursework:new")!.id;
+    await repo.upsertItems(U, [item(c, { classroomId: "new", postedAt: "2026-12-03T09:00:00.000Z", contentHash: "h2" })]);
+    await repo.finishParse(newId, "done", "h1");
+    expect(state.items.find((i) => i.id === newId)).toMatchObject({ parseStatus: "pending", parsedHash: null, parseStartedAt: null });
     await repo.finishParse(oldId, "done", "h1");
-    expect(await repo.claimPendingItems(10, {}, later(30))).toHaveLength(1); // the other one's lease expired
+    expect(state.items.find((i) => i.id === oldId)).toMatchObject({ parseStatus: "done", parsedHash: "h1", parseStartedAt: null });
+    expect(await repo.claimPendingItems(10, {}, later(30))).toHaveLength(1); // the rehashed one is pending again
     expect(await repo.bumpParseAttempt("00000000-0000-4000-8000-00000000ffff")).toBe(0);
 
     expect(await repo.reserveParse(U, 1, 10_000, 3_000, NOW)).toBe("ok");

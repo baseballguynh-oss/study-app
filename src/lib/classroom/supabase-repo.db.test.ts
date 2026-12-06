@@ -422,6 +422,29 @@ describe("parsing", () => {
     expect(await repo.bumpParseAttempt(randomUUID())).toBe(0);
   });
 
+  test("a parse that finishes after the content changed does not record its outcome: the new content stays pending", async () => {
+    const c = await course();
+    const id = (await repo.upsertItems(a, [itemOf(c)])).get("coursework:w1")!.id;
+    const [claimed] = await repo.claimPendingItems(10, { userId: a }, NOW);
+    expect(claimed.contentHash).toBe("h1");
+
+    // A sync lands mid-parse with new content (which also clears the lease), then the stale parse finishes.
+    expect((await repo.upsertItems(a, [itemOf(c, { contentHash: "h2" })])).get("coursework:w1")?.changed).toBe(true);
+    await q("update classroom_items set parse_started_at = $2 where id = $1", [id, later(1).toISOString()]); // re-leased
+    for (const status of ["done", "skipped", "failed"] as const) {
+      await repo.finishParse(id, status, claimed.contentHash);
+      const [row] = await q<{ parse_status: string; parsed_hash: string | null; parse_started_at: Date | null }>(
+        "select parse_status, parsed_hash, parse_started_at from classroom_items where id = $1",
+        [id],
+      );
+      expect(row).toEqual({ parse_status: "pending", parsed_hash: null, parse_started_at: null });
+    }
+    expect((await repo.claimPendingItems(10, { userId: a }, later(2))).map((i) => [i.id, i.contentHash])).toEqual([[id, "h2"]]);
+
+    await repo.finishParse(id, "skipped", "h2");
+    expect(await parseState(id)).toMatchObject({ parse_status: "skipped", parse_started_at: null });
+  });
+
   test("upsertDetectedTest inserts a candidate, updates it while a candidate, and never changes a confirmed test", async () => {
     const { courseId, itemId } = await seedItem();
     const t = { sourceItemId: itemId, courseId, courseLabel: "Bio", title: "Unit 3 test", testDate: "2026-12-11", confidence: 0.8 };

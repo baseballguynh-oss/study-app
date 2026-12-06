@@ -321,17 +321,29 @@ describe("parsing", () => {
     expect(queries).toEqual([[["rpc", "claim_pending_items", { p_limit: 3, p_user: null, p_now: NOW.toISOString() }]]]);
   });
 
-  test("finishParse sets the status and hash and clears the lease; bumpParseAttempt returns the new count", async () => {
-    const { repo, queries } = recorder([ok(null), ok(2), ok(null)]);
+  test("finishParse records the outcome only while the content hash still matches; otherwise it only clears the lease", async () => {
+    const { repo, queries } = recorder([ok([{ id: I1 }]), ok([]), ok(null)]);
     await repo.finishParse(I1, "done", "h");
+    await repo.finishParse(I1, "failed", "stale");
+    const guarded = (status: string, hash: string) => [
+      ["from", "classroom_items"],
+      ["update", { parse_status: status, parsed_hash: hash, parse_started_at: null }],
+      ["eq", "id", I1],
+      ["eq", "content_hash", hash],
+      ["select", "id"],
+    ];
+    expect(queries).toEqual([
+      guarded("done", "h"),
+      guarded("failed", "stale"),
+      [["from", "classroom_items"], ["update", { parse_started_at: null }], ["eq", "id", I1]],
+    ]);
+  });
+
+  test("bumpParseAttempt returns the new count, or 0 when the item is gone", async () => {
+    const { repo, queries } = recorder([ok(2), ok(null)]);
     expect(await repo.bumpParseAttempt(I1)).toBe(2);
     expect(await repo.bumpParseAttempt(I1)).toBe(0);
     expect(queries).toEqual([
-      [
-        ["from", "classroom_items"],
-        ["update", { parse_status: "done", parsed_hash: "h", parse_started_at: null }],
-        ["eq", "id", I1],
-      ],
       [["rpc", "bump_parse_attempt", { p_item: I1 }]],
       [["rpc", "bump_parse_attempt", { p_item: I1 }]],
     ]);
