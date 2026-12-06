@@ -22,7 +22,8 @@ const DetectionSchema = z.object({
 /** Replaces the "<" of our wrapper tags inside a field so the item can't close or reopen them; all else is unchanged. */
 const neutralize = (text: string) => text.replace(/<(\/?(?:course|item_title|item_text)>)/gi, "\u2039$1");
 
-function userContent(i: DetectorInput): string {
+/** The user turn for one item; also measured by the parse step for its cost estimate. */
+export function detectionUserContent(i: DetectorInput): string {
   return [
     `Course: <course>${neutralize(i.courseName)}</course>`,
     `Kind: ${i.kind}`,
@@ -41,7 +42,7 @@ export function claudeTestDetector(client: Anthropic, model: string): TestDetect
           model,
           max_tokens: 1024,
           system: DETECTION_SYSTEM_PROMPT,
-          messages: [{ role: "user", content: userContent(input) }],
+          messages: [{ role: "user", content: detectionUserContent(input) }],
           output_config: { format: zodOutputFormat(DetectionSchema), effort: "low" },
         });
       } catch (error) {
