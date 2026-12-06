@@ -82,6 +82,7 @@ describe("syncUser", () => {
     expect(await t.run()).toBe("synced");
 
     expect(t.gateway.calls[0]).toEqual({ method: "refreshAccessToken", args: [REFRESH] });
+    expect(listCalls(t.gateway).length).toBeGreaterThan(0);
     expect(listCalls(t.gateway).every((c) => c.args[0] === ACCESS)).toBe(true);
     expect(t.state.courses).toEqual([expect.objectContaining({ userId: U, classroomId: "c1", name: "Biology", active: true })]);
     const courseId = t.state.courses[0].id;
@@ -164,6 +165,12 @@ describe("syncUser", () => {
     // 23:59 PST (UTC-8) on Dec 10 is 07:59 UTC on Dec 11.
     expect(t.state.items[0].dueAt).toBe("2026-12-11T07:59:00.000Z");
     expect(t.state.assignments[0].dueAt).toBe("2026-12-11T07:59:00.000Z");
+  });
+
+  it("an empty Google time ({}) is 00:00 UTC on that date", async () => {
+    const t = setup(seed({ coursework: { c1: [work("w1", { due: { date: { year: 2026, month: 12, day: 10 }, time: {} } })] } }));
+    await t.run("America/Los_Angeles");
+    expect(t.state.items[0].dueAt).toBe("2026-12-10T00:00:00.000Z");
   });
 
   it("a Google time with missing fields reads them as zero (UTC)", async () => {
@@ -258,6 +265,39 @@ describe("syncUser", () => {
     expect(t.spies.releaseSync).not.toHaveBeenCalled();
     expect(t.spies.finishSync).not.toHaveBeenCalled();
     expect(t.state.connections.get(U)).toMatchObject({ status: "active", lastError: code, syncStartedAt: NOW.toISOString() });
+  });
+
+  it.each(["UNAUTHORIZED", "INVALID_GRANT"] as const)("%s on one course's coursework gives needs_reconnect", async (code) => {
+    const t = setup(
+      seed({
+        courses: [
+          { id: "c1", name: "Biology" },
+          { id: "c2", name: "Chemistry" },
+        ],
+        coursework: { c1: [work("w1")], c2: [work("w2", { courseId: "c2" })] },
+      }),
+    );
+    t.gateway.failWith("listCourseWork", new GoogleError(code), "c2");
+    expect(await t.run()).toBe("needs_reconnect");
+    expect(t.spies.failSync).toHaveBeenCalledWith(U, code, true);
+    expect(t.spies.finishSync).not.toHaveBeenCalled();
+    expect(t.state.connections.get(U)!.status).toBe("needs_reconnect");
+  });
+
+  it("FORBIDDEN on the account-level course list gives needs_reconnect", async () => {
+    const t = setup();
+    t.gateway.failWith("listActiveCourses", new GoogleError("FORBIDDEN"));
+    expect(await t.run()).toBe("needs_reconnect");
+    expect(t.spies.failSync).toHaveBeenCalledWith(U, "FORBIDDEN", true);
+    expect(t.spies.finishSync).not.toHaveBeenCalled();
+  });
+
+  it("a per-course FORBIDDEN on announcements still only skips that list", async () => {
+    const t = setup();
+    t.gateway.failWith("listAnnouncements", new GoogleError("FORBIDDEN"), "c1");
+    expect(await t.run()).toBe("synced");
+    expect(t.spies.failSync).not.toHaveBeenCalled();
+    expect(t.state.connections.get(U)!.status).toBe("active");
   });
 
   it("RATE_LIMITED on refresh gives failed, not needs_reconnect", async () => {

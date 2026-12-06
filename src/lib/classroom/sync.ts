@@ -1,7 +1,7 @@
 import { errorLogFields } from "@/lib/log-error";
 import { isValidDateString, resolveTimeZone, zonedDateTimeToUtc } from "@/lib/time/local";
 import { cleanLine, cleanText, contentHash, safeClassroomLink } from "./text";
-import { openToken } from "./token-box";
+import { openToken, TokenBoxError } from "./token-box";
 import {
   GoogleError,
   type AssignmentUpsert,
@@ -23,7 +23,8 @@ const ASSIGNMENT_TITLE_MAX = 200;
 const ASSIGNMENT_WINDOW_MS = 14 * 86_400_000;
 const UNTIMED_DUE = "23:59";
 const DONE_STATES = new Set(["TURNED_IN", "RETURNED"]);
-const RECONNECT_CODES = new Set(["INVALID_GRANT", "UNAUTHORIZED", "TOKEN_UNREADABLE"]);
+/** A revoked or insufficient grant from any Google call (FORBIDDEN only reaches here from the account-level list). */
+const RECONNECT_CODES = new Set(["INVALID_GRANT", "UNAUTHORIZED", "FORBIDDEN"]);
 
 const pad = (n: number, w = 2) => String(n).padStart(w, "0");
 
@@ -53,7 +54,9 @@ async function courseList<T>(log: SyncDeps["log"], load: () => Promise<T[]>): Pr
 
 /**
  * Syncs one user's Classroom courses, posts, assignments and turned-in work. The caller has already claimed the
- * sync lease; this never claims. Every failure is recorded with failSync (which keeps the lease as back-off).
+ * sync lease; this never claims. Every failure is recorded with failSync (which keeps the lease as back-off). An
+ * unreadable token, or INVALID_GRANT/UNAUTHORIZED from any Google call, or FORBIDDEN from the account-level course
+ * list, marks the connection needs_reconnect; a course-level FORBIDDEN only skips that list.
  * Logs carry codes only.
  */
 export async function syncUser(deps: SyncDeps, userId: string, timeZone: string, now: Date): Promise<SyncResult> {
@@ -63,14 +66,7 @@ export async function syncUser(deps: SyncDeps, userId: string, timeZone: string,
     const conn = await repo.getConnection(userId);
     if (!conn || conn.status !== "active") return "skipped";
 
-    let accessToken: string;
-    try {
-      accessToken = await gateway.refreshAccessToken(openToken(tokenKey, userId, conn.sealedToken));
-    } catch (e) {
-      const code = (e as { code?: unknown }).code;
-      if (typeof code === "string" && RECONNECT_CODES.has(code)) return await fail(code, true);
-      throw e;
-    }
+    const accessToken = await gateway.refreshAccessToken(openToken(tokenKey, userId, conn.sealedToken));
 
     const gCourses = await gateway.listActiveCourses(accessToken);
     const courses = await repo.upsertCourses(
@@ -133,6 +129,8 @@ export async function syncUser(deps: SyncDeps, userId: string, timeZone: string,
     await repo.finishSync(userId, now);
     return "synced";
   } catch (e) {
+    if (e instanceof TokenBoxError) return await fail(e.code, true);
+    if (e instanceof GoogleError && RECONNECT_CODES.has(e.code)) return await fail(e.code, true);
     return await fail(errorLogFields(e).code ?? "SYNC_FAILED", false);
   }
 
