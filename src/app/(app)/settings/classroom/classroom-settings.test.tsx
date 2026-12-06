@@ -27,8 +27,9 @@ vi.mock("@/lib/classroom/server", () => ({
 const actions = vi.hoisted(() => ({ syncNowAction: async () => ({ synced: false }), disconnectClassroomAction: async () => ({ error: null }) }));
 vi.mock("./actions", () => actions);
 
+import { ClassroomAutoSync } from "../../classroom-auto-sync";
 import { ClassroomSettings } from "./classroom-settings";
-import type { ConnectionPanelProps } from "./connection-panel";
+import { ConnectionPanel, type ConnectionPanelProps } from "./connection-panel";
 
 const conn = (over: Partial<FakeConnection> = {}): FakeConnection => ({
   userId: U,
@@ -41,9 +42,18 @@ const conn = (over: Partial<FakeConnection> = {}): FakeConnection => ({
   ...over,
 });
 
+async function rendered(params: Record<string, string | string[] | undefined> = {}): Promise<ReactElement[]> {
+  const el = (await ClassroomSettings({ searchParams: Promise.resolve(params) })) as ReactElement<{ children: ReactElement[] }>;
+  return [el.props.children].flat();
+}
 async function panelProps(params: Record<string, string | string[] | undefined> = {}): Promise<ConnectionPanelProps> {
-  const el = (await ClassroomSettings({ searchParams: Promise.resolve(params) })) as ReactElement<ConnectionPanelProps>;
-  return el.props;
+  const panel = (await rendered(params)).find((e) => e.type === ConnectionPanel) as ReactElement<ConnectionPanelProps>;
+  return panel.props;
+}
+async function autoSyncProps(): Promise<{ stale: boolean }> {
+  const els = (await rendered()).filter((e) => e.type === ClassroomAutoSync) as ReactElement<{ stale: boolean }>[];
+  expect(els).toHaveLength(1);
+  return els[0].props;
 }
 
 beforeEach(() => {
@@ -115,4 +125,24 @@ test("welcome is on only for ?welcome=1", async () => {
   expect((await panelProps({ welcome: "1" })).welcome).toBe(true);
   expect((await panelProps({ welcome: "true" })).welcome).toBe(false);
   expect((await panelProps()).welcome).toBe(false);
+});
+
+test("a connected, never-synced connection starts the first sync from the page; only a boolean crosses", async () => {
+  repo = fakeClassroomRepo({ connections: new Map([[U, conn({ lastSyncedAt: null })]]) }).repo;
+  const props = await autoSyncProps();
+  expect(props).toEqual({ stale: true });
+});
+
+test.each([
+  ["synced before", () => fakeClassroomRepo({ connections: new Map([[U, conn()]]) }).repo],
+  ["needs reconnect", () => fakeClassroomRepo({ connections: new Map([[U, conn({ status: "needs_reconnect", lastSyncedAt: null })]]) }).repo],
+  ["not connected", () => fakeClassroomRepo().repo],
+])("no first sync from the page when %s", async (_, make) => {
+  repo = make();
+  expect(await autoSyncProps()).toEqual({ stale: false });
+});
+
+test("no first sync from the page when Classroom is not configured", async () => {
+  configured = false;
+  expect(await autoSyncProps()).toEqual({ stale: false });
 });

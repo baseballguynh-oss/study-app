@@ -61,3 +61,7 @@ placeholder: never commit real keys or secrets.
      and can keep adding tests and assignments themselves.
    - While the consent screen is in Testing, only the (at most 100) listed test users can connect. Publishing the app
      beyond 100 users needs Google's OAuth verification (milestone 10).
+   - While the consent screen is in Testing, Google expires refresh tokens 7 days after they are issued. Each test
+     student's connection then stops working and they see **Reconnect** on the Classroom page (`/settings/classroom`)
+     about once a week, until the app is published (and verified, if Google requires it). This is expected; reconnecting
+     takes a few seconds and keeps all synced data.

@@ -97,13 +97,15 @@ function expectCodeOnlyLogs() {
 }
 
 describe("disconnectClassroomAction", () => {
-  test("revokes the plain refresh token, then deletes the connection, and revalidates the page", async () => {
+  test("revokes the plain refresh token, then deletes the connection, and revalidates the page, dashboard and planner", async () => {
     const del = vi.spyOn(repo, "deleteConnection");
     expect(await disconnectClassroomAction()).toEqual({ error: null });
     expect(gateway.calls).toEqual([{ method: "revoke", args: [REFRESH] }]);
     expect(del).toHaveBeenCalledWith(U);
     expect(repoState.connections.has(U)).toBe(false);
     expect(revalidatePath).toHaveBeenCalledWith("/settings/classroom");
+    expect(revalidatePath).toHaveBeenCalledWith("/dashboard");
+    expect(revalidatePath).toHaveBeenCalledWith("/planner");
     expect(calls[0]).toBe("requireStudent");
   });
 

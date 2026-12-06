@@ -3,6 +3,7 @@ import { classroomConfig } from "@/lib/classroom/config";
 import { getClassroomRepo } from "@/lib/classroom/server";
 import type { ConnectionStatus } from "@/lib/classroom/types";
 import { timeAgo } from "@/lib/time/relative";
+import { ClassroomAutoSync } from "../../classroom-auto-sync";
 import { disconnectClassroomAction, syncNowAction } from "./actions";
 import { ConnectionPanel, type ClassroomNotice, type ConnectionPanelProps } from "./connection-panel";
 
@@ -39,13 +40,17 @@ export async function ClassroomSettings({ searchParams }: { searchParams: Promis
   const status = one(params.status);
 
   return (
-    <ConnectionPanel
-      state={state}
-      lastSynced={state === "connected" && conn?.lastSyncedAt ? timeAgo(conn.lastSyncedAt, new Date()) : null}
-      notice={status !== undefined && Object.hasOwn(NOTICE_OF, status) ? NOTICE_OF[status] : null}
-      welcome={one(params.welcome) === "1"}
-      syncNow={syncNowAction}
-      disconnect={disconnectClassroomAction}
-    />
+    <>
+      <ConnectionPanel
+        state={state}
+        lastSynced={state === "connected" && conn?.lastSyncedAt ? timeAgo(conn.lastSyncedAt, new Date()) : null}
+        notice={status !== undefined && Object.hasOwn(NOTICE_OF, status) ? NOTICE_OF[status] : null}
+        welcome={one(params.welcome) === "1"}
+        syncNow={syncNowAction}
+        disconnect={disconnectClassroomAction}
+      />
+      {/* Just connected: start the first sync now rather than on the next dashboard or planner visit. */}
+      <ClassroomAutoSync stale={state === "connected" && conn?.lastSyncedAt === null} />
+    </>
   );
 }

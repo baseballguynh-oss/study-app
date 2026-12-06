@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useEffect, useRef, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ErrorText } from "@/components/forms/error-text";
 import { Button } from "@/components/ui/button";
@@ -32,14 +33,18 @@ const NOTICES: Record<Exclude<ClassroomNotice, "connected">, string> = {
   error: "Something went wrong connecting Google Classroom. Please try again.",
 };
 
-export function ConnectionPanel({ state, lastSynced, notice, welcome, syncNow, disconnect }: ConnectionPanelProps) {
-  const toasted = useRef(false);
+export function ConnectionPanel({ state, lastSynced, notice: initialNotice, welcome, syncNow, disconnect }: ConnectionPanelProps) {
+  const router = useRouter();
+  // The notice from the first render stays on screen after the URL drops ?status=.
+  const [notice] = useState(initialNotice);
+  const shown = useRef(false);
   useEffect(() => {
-    if (notice === "connected" && !toasted.current) {
-      toasted.current = true;
-      toast("Google Classroom connected.");
-    }
-  }, [notice]);
+    if (notice === null || shown.current) return;
+    shown.current = true;
+    if (notice === "connected") toast("Google Classroom connected.");
+    // Drop ?status= so a reload does not repeat the toast or notice.
+    router.replace(welcome ? "/settings/classroom?welcome=1" : "/settings/classroom", { scroll: false });
+  }, [notice, welcome, router]);
 
   const Heading = welcome ? "h2" : "h1";
   return (

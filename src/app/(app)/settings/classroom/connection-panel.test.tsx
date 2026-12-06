@@ -4,6 +4,8 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 const toast = vi.fn();
 vi.mock("sonner", () => ({ toast: (...a: unknown[]) => toast(...a) }));
+const replace = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 
 import { ConnectionPanel, type ConnectionPanelProps } from "./connection-panel";
 
@@ -12,6 +14,7 @@ const disconnect = vi.fn(async () => ({ error: null as string | null }));
 
 beforeEach(() => {
   toast.mockReset();
+  replace.mockReset();
   syncNow.mockClear();
   disconnect.mockReset().mockResolvedValue({ error: null });
 });
@@ -91,10 +94,38 @@ test.each([
   expect(toast).not.toHaveBeenCalled();
 });
 
-test("no notice shows no alert and no toast", () => {
+test("no notice shows no alert and no toast, and leaves the URL alone", () => {
   render(<ConnectionPanel {...props()} />);
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(toast).not.toHaveBeenCalled();
+  expect(replace).not.toHaveBeenCalled();
+});
+
+test.each(["connected", "denied", "missing_scopes", "error"] as const)(
+  "?status=%s is dropped from the URL once shown, so a reload does not repeat it",
+  async (notice) => {
+    render(<ConnectionPanel {...props({ notice })} />);
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/settings/classroom", { scroll: false }));
+    expect(replace).toHaveBeenCalledTimes(1);
+  },
+);
+
+test("dropping the status keeps welcome=1", async () => {
+  render(<ConnectionPanel {...props({ notice: "denied", welcome: true })} />);
+  await waitFor(() => expect(replace).toHaveBeenCalledWith("/settings/classroom?welcome=1", { scroll: false }));
+});
+
+test("the notice stays on screen after the URL no longer carries it, and the toast does not repeat", async () => {
+  const { rerender } = render(<ConnectionPanel {...props({ notice: "denied" })} />);
+  await waitFor(() => expect(replace).toHaveBeenCalled());
+  rerender(<ConnectionPanel {...props({ notice: null })} />);
+  expect(screen.getByRole("alert")).toHaveTextContent("You didn't give access, so nothing was connected.");
+
+  const second = render(<ConnectionPanel {...props({ state: "connected", notice: "connected" })} />);
+  await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+  second.rerender(<ConnectionPanel {...props({ state: "connected", notice: null })} />);
+  second.rerender(<ConnectionPanel {...props({ state: "connected", notice: "connected" })} />);
+  expect(toast).toHaveBeenCalledTimes(1);
 });
 
 test("welcome adds the One more step heading and a Skip for now link to the dashboard", () => {

@@ -50,6 +50,9 @@ export async function disconnectClassroomAction(): Promise<FormState> {
   });
   if (!r.ok) return r.state;
   revalidatePath("/settings/classroom");
+  // Their Classroom prompts (stale check, sync on open) depend on the connection.
+  revalidatePath("/dashboard");
+  revalidatePath("/planner");
   return { error: null };
 }
 
