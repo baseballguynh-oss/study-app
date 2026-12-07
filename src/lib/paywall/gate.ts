@@ -1,9 +1,6 @@
-import { FAIR_USE_DAILY_MESSAGES, FEATURE_ACCESS, type AiFeature } from "./features";
+import { FAIR_USE_DAILY_MESSAGES, FEATURE_ACCESS, FREE_SESSION_MESSAGES, type AiFeature } from "./features";
+import { nextUtcMidnight } from "./time";
 import type { GateResult, PaywallRepo } from "./types";
-
-function nextUtcMidnight(now: Date): Date {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
-}
 
 /** Decides whether a user may use an AI feature right now. Throws if the repo fails: callers must treat that as denied. */
 export async function gateAi(
@@ -29,6 +26,12 @@ export async function gateAi(
 
   if (FEATURE_ACCESS[feature] === "premium") {
     return { ok: false, status: 402, body: { code: "UPGRADE_REQUIRED", reason: "PREMIUM_FEATURE" } };
+  }
+
+  // Checked before consuming: a capped session must not burn a daily use. No resetsAt: finding the local
+  // midnight would need consumeHelpUse.
+  if ((await repo.helpSessionMessages(userId, threadId as string, now)) >= FREE_SESSION_MESSAGES) {
+    return { ok: false, status: 402, body: { code: "UPGRADE_REQUIRED", reason: "SESSION_LIMIT" } };
   }
 
   const use = await repo.consumeHelpUse(userId, threadId as string, now);
