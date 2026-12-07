@@ -4,13 +4,13 @@ const calls: string[] = [];
 const service = {
   addTest: vi.fn(),
   editTest: vi.fn(),
-  deleteTest: vi.fn(),
+  removeTest: vi.fn(),
   confirmTest: vi.fn(),
   dismissTest: vi.fn(),
   addAssignment: vi.fn(),
   editAssignment: vi.fn(),
   setAssignmentDone: vi.fn(),
-  deleteAssignment: vi.fn(),
+  removeAssignment: vi.fn(),
 };
 const requireStudent = vi.fn(async () => {
   calls.push("requireStudent");
@@ -20,13 +20,13 @@ vi.mock("@/lib/auth/page-access", () => ({ requireStudent: () => requireStudent(
 vi.mock("@/lib/planner/service", () => ({
   addTest: (...a: unknown[]) => service.addTest(...a),
   editTest: (...a: unknown[]) => service.editTest(...a),
-  deleteTest: (...a: unknown[]) => service.deleteTest(...a),
+  removeTest: (...a: unknown[]) => service.removeTest(...a),
   confirmTest: (...a: unknown[]) => service.confirmTest(...a),
   dismissTest: (...a: unknown[]) => service.dismissTest(...a),
   addAssignment: (...a: unknown[]) => service.addAssignment(...a),
   editAssignment: (...a: unknown[]) => service.editAssignment(...a),
   setAssignmentDone: (...a: unknown[]) => service.setAssignmentDone(...a),
-  deleteAssignment: (...a: unknown[]) => service.deleteAssignment(...a),
+  removeAssignment: (...a: unknown[]) => service.removeAssignment(...a),
 }));
 vi.mock("@/lib/planner/server", () => ({
   getPlannerRepo: async () => {
@@ -70,15 +70,15 @@ const GENERIC = "Something went wrong. Please try again.";
 const actions = [
   ["addTestAction", addTestAction, "addTest"],
   ["editTestAction", editTestAction, "editTest"],
-  ["deleteTestAction", deleteTestAction, "deleteTest"],
+  ["deleteTestAction", deleteTestAction, "removeTest"],
   ["confirmTestAction", confirmTestAction, "confirmTest"],
   ["dismissTestAction", dismissTestAction, "dismissTest"],
   ["addAssignmentAction", addAssignmentAction, "addAssignment"],
   ["editAssignmentAction", editAssignmentAction, "editAssignment"],
   ["toggleAssignmentAction", toggleAssignmentAction, "setAssignmentDone"],
-  ["deleteAssignmentAction", deleteAssignmentAction, "deleteAssignment"],
+  ["deleteAssignmentAction", deleteAssignmentAction, "removeAssignment"],
 ] as const;
-const testActions = new Set(["addTest", "editTest", "deleteTest", "confirmTest", "dismissTest"]);
+const testActions = new Set(["addTest", "editTest", "removeTest", "confirmTest", "dismissTest"]);
 
 let errorLog: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
@@ -198,4 +198,22 @@ test("the service gets the student's zone and the request time", async () => {
   expect(raw).toEqual({ title: "Essay", dueDate: "2026-12-10", dueTime: "", courseLabel: "" });
   expect(ctx.timeZone).toBe("America/New_York");
   expect(ctx.now).toBeInstanceOf(Date);
+});
+
+test("Hide on a Classroom assignment goes through deleteAssignmentAction to removeAssignment with the assignment id", async () => {
+  service.removeAssignment.mockResolvedValue({ ok: true, value: "hidden" });
+  expect(await deleteAssignmentAction({ error: null }, form({ assignmentId: "a9" }))).toEqual({ error: null });
+  expect(service.removeAssignment).toHaveBeenCalledTimes(1);
+  const [, userId, id] = service.removeAssignment.mock.calls[0];
+  expect(userId).toBe("user-secret-id");
+  expect(id).toBe("a9");
+  expect(revalidatePath).toHaveBeenCalledWith("/planner");
+});
+
+test("Dismiss on a detected test goes through deleteTestAction to removeTest with the test id", async () => {
+  service.removeTest.mockResolvedValue({ ok: true, value: "dismissed" });
+  expect(await deleteTestAction({ error: null }, form({ testId: "t7" }))).toEqual({ error: null });
+  const [, userId, id] = service.removeTest.mock.calls[0];
+  expect(userId).toBe("user-secret-id");
+  expect(id).toBe("t7");
 });

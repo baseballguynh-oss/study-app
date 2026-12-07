@@ -33,6 +33,8 @@ test("regression: a non-uuid id reads as not found without querying", async () =
   expect(await repo.setAssignmentCompleted(U, "nope", null)).toBeNull();
   expect(await repo.setAssignmentCompleted(U, "nope", "2026-12-04T07:30:00.000Z")).toBeNull();
   expect(await repo.deleteAssignment(U, "nope")).toBe(false);
+  expect(await repo.hideAssignment(U, "nope")).toBe(false);
+  expect(await repo.getAssignment(U, "nope")).toBeNull();
 });
 
 test("an unexpected database error is thrown with its Postgres code attached", async () => {
@@ -56,7 +58,7 @@ test("listAssignments filters by user and dueFrom; includeIncompleteBefore adds 
     from: (table: string) => {
       calls.push(["from", table]);
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "gte", "or", "order"]) {
+      for (const m of ["select", "eq", "is", "gte", "or", "order"]) {
         q[m] = (...args: unknown[]) => (calls.push([m, ...args]), q);
       }
       q.then = (resolve: (v: unknown) => void) => resolve({ data: [], error: null });
@@ -67,6 +69,7 @@ test("listAssignments filters by user and dueFrom; includeIncompleteBefore adds 
 
   await r.listAssignments(U, { dueFrom: "2026-11-04T07:30:00.000Z" });
   expect(calls.filter(([m]) => m === "eq")).toEqual([["eq", "user_id", U]]);
+  expect(calls.filter(([m]) => m === "is")).toEqual([["is", "hidden_at", null]]);
   expect(calls.filter(([m]) => m === "gte")).toEqual([["gte", "due_at", "2026-11-04T07:30:00.000Z"]]);
   expect(calls.some(([m]) => m === "or")).toBe(false);
 

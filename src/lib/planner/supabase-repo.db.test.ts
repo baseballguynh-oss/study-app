@@ -135,3 +135,109 @@ test("updateTest on a candidate is rejected with 42501, which the repo maps to n
   expect(cap.error).toEqual({ code: "42501" });
   expect(await stored(id)).toMatchObject({ title: "Bio quiz", test_date: "2027-01-15", status: "candidate" });
 });
+
+// hideAssignment runs as the student against the real DB: the recording client replays the patch it captured.
+async function seedClassroomAssignment(over: { hidden?: boolean; completed?: boolean } = {}): Promise<string> {
+  await asService(db);
+  const { rows } = await db.query<{ id: string }>(
+    `insert into assignments(user_id,title,due_at,source,hidden_at,completed_at)
+     values ($1,'Synced essay','2026-10-01T12:00:00Z','classroom',$2,$3) returning id`,
+    [a, over.hidden ? "2026-10-02T00:00:00Z" : null, over.completed ? "2026-10-01T13:00:00Z" : null],
+  );
+  await resetRole(db);
+  return rows[0].id;
+}
+
+test("hideAssignment sets only hidden_at on a classroom row as the student, and the row stops listing", async () => {
+  const id = await seedClassroomAssignment();
+  const captures: Capture[] = [];
+  const repo = supabasePlannerRepo(recordingClient(captures));
+
+  expect(await repo.hideAssignment(a, id)).toBe(true);
+
+  expect(captures).toHaveLength(1);
+  const [cap] = captures;
+  expect(cap.table).toBe("assignments");
+  expect(Object.keys(cap.patch)).toEqual(["hidden_at"]);
+  expect(typeof cap.patch.hidden_at).toBe("string");
+  expect(cap.filters).toEqual([
+    ["id", id],
+    ["user_id", a],
+  ]);
+  expect(cap.error).toBeNull();
+  await resetRole(db);
+  const { rows } = await db.query("select hidden_at, title from assignments where id = $1", [id]);
+  expect(rows[0].hidden_at).not.toBeNull();
+  expect(rows[0].title).toBe("Synced essay");
+});
+
+test("hideAssignment on someone else's row changes nothing and reads false", async () => {
+  const id = await seedClassroomAssignment();
+  const other = await insertUser(db);
+  const repo = supabasePlannerRepo(recordingClient([]));
+  expect(await repo.hideAssignment(other, id)).toBe(false);
+  await resetRole(db);
+  const { rows } = await db.query("select hidden_at from assignments where id = $1", [id]);
+  expect(rows[0].hidden_at).toBeNull();
+});
+
+/** Translates the recorded PostgREST filter calls mechanically into a SQL where clause (only the shapes the repo uses). */
+function filtersToSql(calls: [string, ...unknown[]][]): { where: string; values: unknown[] } {
+  const parts: string[] = [];
+  const values: unknown[] = [];
+  const ident = /^[a-z_]+$/;
+  const bind = (v: unknown) => (values.push(v), `$${values.length}`);
+  const cond = (col: string, op: string, v: unknown) => {
+    if (!ident.test(col)) throw new Error("bad identifier");
+    if (op === "eq") return `${col} = ${bind(v)}`;
+    if (op === "gte") return `${col} >= ${bind(v)}`;
+    if (op === "is" && v === null) return `${col} is null`;
+    throw new Error(`unsupported filter ${op}`);
+  };
+  for (const [m, ...args] of calls) {
+    if (m === "eq" || m === "gte" || m === "is") parts.push(cond(args[0] as string, m, args[1]));
+    else if (m === "or") {
+      // e.g. due_at.gte."2026-11-04T07:30:00.000Z",completed_at.is.null
+      const alts = (args[0] as string).split(/,(?=[a-z_]+\.)/).map((t) => {
+        const [, col, op, raw] = /^([a-z_]+)\.([a-z]+)\.(.*)$/.exec(t) ?? [];
+        return cond(col, op, raw === "null" ? null : raw.replace(/^"|"$/g, ""));
+      });
+      parts.push(`(${alts.join(" or ")})`);
+    } else if (!["from", "select", "order"].includes(m)) throw new Error(`unsupported call ${m}`);
+  }
+  return { where: parts.join(" and "), values };
+}
+
+test("listAssignments' own recorded filters, replayed as SQL as the student, skip a hidden incomplete row and keep the embed", async () => {
+  const visible = await seedClassroomAssignment();
+  const hidden = await seedClassroomAssignment({ hidden: true }); // incomplete (completed_at null) but hidden
+  const calls: [string, ...unknown[]][] = [];
+  const recorder = {
+    from: (table: string) => {
+      calls.push(["from", table]);
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "is", "or", "gte", "order"]) q[m] = (...args: unknown[]) => (calls.push([m, ...args]), q);
+      q.then = (resolve: (v: unknown) => void) => resolve({ data: [], error: null });
+      return q;
+    },
+  } as unknown as SupabaseClient;
+  await supabasePlannerRepo(recorder).listAssignments(a, {
+    dueFrom: "2026-11-04T07:30:00.000Z",
+    includeIncompleteBefore: true,
+  });
+  // The recorded filter list is pinned exactly, so drift in the repo shows up here.
+  expect(calls.filter(([m]) => ["eq", "is", "gte", "or"].includes(m))).toEqual([
+    ["eq", "user_id", a],
+    ["is", "hidden_at", null],
+    ["or", 'due_at.gte."2026-11-04T07:30:00.000Z",completed_at.is.null'],
+  ]);
+  expect(String(calls.find(([m]) => m === "select")?.[1])).toContain("classroom_items(link)");
+
+  // The recorded calls, translated mechanically to SQL and run as the student against the real DB.
+  const { where, values } = filtersToSql(calls);
+  await asUser(db, a);
+  const { rows } = await db.query<{ id: string }>(`select id from assignments where ${where} order by id`, values);
+  await resetRole(db);
+  expect(rows.map((r) => r.id)).toEqual([visible]);
+  expect(rows.map((r) => r.id)).not.toContain(hidden);
+});

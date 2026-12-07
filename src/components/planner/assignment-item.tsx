@@ -1,3 +1,4 @@
+import { shortLabel } from "@/components/forms/short-label";
 import type { FormAction } from "@/lib/actions/form-state";
 import type { Assignment } from "@/lib/planner/types";
 import { dayLabel, localDateOf, timeLabelOf } from "@/lib/time/local";
@@ -32,7 +33,31 @@ export function AssignmentItem({
           {a.courseLabel ? `${a.courseLabel} \u00b7 ` : ""}
           {whenText}
         </span>
+        {a.source === "classroom" ? <ClassroomSource link={a.link} title={a.title} /> : null}
       </div>
     </li>
+  );
+}
+
+/**
+ * The "From Classroom" badge of a synced assignment, with an "Open in Classroom" link (new tab) when it has one. The
+ * link was checked to be a Classroom https URL at sync time.
+ */
+export function ClassroomSource({ link, title }: { link: string | null; title: string }) {
+  return (
+    <span className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium">From Classroom</span>
+      {link ? (
+        <a
+          href={link}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Open in Classroom: ${shortLabel(title)}`}
+          className="underline"
+        >
+          Open in Classroom
+        </a>
+      ) : null}
+    </span>
   );
 }

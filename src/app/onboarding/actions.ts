@@ -30,6 +30,6 @@ export async function saveOnboarding(_prev: OnboardingState, formData: FormData)
   const saved = await completeOnboarding(createSupabaseAdminClient(), userId, result.value, new Date());
   if (saved === "error") return { error: "Could not save your profile. Please try again." };
 
-  // "saved" and "already_onboarded" both continue to the dashboard.
-  redirect("/dashboard");
+  // "saved" and "already_onboarded" both continue to the optional Classroom step (it links on to the dashboard).
+  redirect("/settings/classroom?welcome=1");
 }

@@ -64,7 +64,7 @@ export async function editTestAction(_prev: FormState, formData: FormData): Prom
 
 export async function deleteTestAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const userId = await requireStudent();
-  return run("deleteTest", true, async () => service.deleteTest(await getPlannerRepo(), userId, text(formData, "testId")));
+  return run("deleteTest", true, async () => service.removeTest(await getPlannerRepo(), userId, text(formData, "testId")));
 }
 
 /**
@@ -124,6 +124,6 @@ export async function toggleAssignmentAction(_prev: FormState, formData: FormDat
 export async function deleteAssignmentAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const userId = await requireStudent();
   return run("deleteAssignment", false, async () =>
-    service.deleteAssignment(await getPlannerRepo(), userId, text(formData, "assignmentId")),
+    service.removeAssignment(await getPlannerRepo(), userId, text(formData, "assignmentId")),
   );
 }

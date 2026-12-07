@@ -19,10 +19,11 @@ type AssignmentRow = {
   course_label: string | null;
   completed_at: string | null;
   source: "manual" | "classroom";
+  classroom_items: { link: string | null } | null;
 };
 
 const TEST_COLUMNS = "id, title, test_date, course_label, status, source, confidence";
-const ASSIGNMENT_COLUMNS = "id, title, due_at, course_label, completed_at, source";
+const ASSIGNMENT_COLUMNS = "id, title, due_at, course_label, completed_at, source, classroom_items(link)";
 
 const testFromDb = (r: TestRow): PlannerTest => ({
   id: r.id,
@@ -40,6 +41,7 @@ const assignmentFromDb = (r: AssignmentRow): Assignment => ({
   courseLabel: r.course_label,
   completedAt: r.completed_at ? iso(r.completed_at) : null,
   source: r.source,
+  link: r.classroom_items?.link ?? null,
 });
 
 /**
@@ -71,7 +73,7 @@ export function supabasePlannerRepo(userClient: SupabaseClient): PlannerRepo {
       .select(ASSIGNMENT_COLUMNS)
       .maybeSingle();
     check(error, what);
-    return data ? assignmentFromDb(data as AssignmentRow) : null;
+    return data ? assignmentFromDb(data as unknown as AssignmentRow) : null;
   };
 
   return {
@@ -129,14 +131,14 @@ export function supabasePlannerRepo(userClient: SupabaseClient): PlannerRepo {
     async listAssignments(userId, { dueFrom, includeIncompleteBefore }) {
       // Normalized (and a non-date throws) before it goes anywhere near a PostgREST filter string.
       const from = iso(dueFrom);
-      const base = userClient.from("assignments").select(ASSIGNMENT_COLUMNS).eq("user_id", userId);
+      const base = userClient.from("assignments").select(ASSIGNMENT_COLUMNS).eq("user_id", userId).is("hidden_at", null);
       const { data, error } = await (includeIncompleteBefore
         ? base.or(`due_at.gte."${from}",completed_at.is.null`)
         : base.gte("due_at", from))
         .order("due_at", { ascending: true })
         .order("id", { ascending: true });
       check(error, "listAssignments");
-      return ((data ?? []) as AssignmentRow[]).map(assignmentFromDb);
+      return ((data ?? []) as unknown as AssignmentRow[]).map(assignmentFromDb);
     },
     async createAssignment(userId, input: AssignmentInput) {
       const { data, error } = await userClient
@@ -145,7 +147,7 @@ export function supabasePlannerRepo(userClient: SupabaseClient): PlannerRepo {
         .select(ASSIGNMENT_COLUMNS)
         .single();
       check(error, "createAssignment");
-      return assignmentFromDb(data as AssignmentRow);
+      return assignmentFromDb(data as unknown as AssignmentRow);
     },
     updateAssignment(userId, id, input) {
       return assignmentUpdate(
@@ -157,6 +159,20 @@ export function supabasePlannerRepo(userClient: SupabaseClient): PlannerRepo {
     },
     setAssignmentCompleted(userId, id, completedAt) {
       return assignmentUpdate(userId, id, { completed_at: completedAt }, "setAssignmentCompleted");
+    },
+    async getAssignment(userId, id) {
+      if (!isUuid(id)) return null;
+      const { data, error } = await userClient
+        .from("assignments")
+        .select(ASSIGNMENT_COLUMNS)
+        .eq("id", id)
+        .eq("user_id", userId)
+        .maybeSingle();
+      check(error, "getAssignment");
+      return data ? assignmentFromDb(data as unknown as AssignmentRow) : null;
+    },
+    async hideAssignment(userId, id) {
+      return (await assignmentUpdate(userId, id, { hidden_at: new Date().toISOString() }, "hideAssignment")) !== null;
     },
     async deleteAssignment(userId, id) {
       if (!isUuid(id)) return false;

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { AssignmentItem } from "@/components/planner/assignment-item";
 import { requireStudent } from "@/lib/auth/page-access";
+import { classroomStale } from "@/lib/classroom/stale";
 import { buildDashboard, candidatePrompt } from "@/lib/planner/dashboard";
 import { getPlannerRepo } from "@/lib/planner/server";
 import { getStudentProfile } from "@/lib/profile/student-profile";
@@ -9,6 +10,7 @@ import { getStudyRepo } from "@/lib/study/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { addDays, localDateOf } from "@/lib/time/local";
 import { confirmTestAction, dismissTestAction, toggleAssignmentAction } from "../planner/actions";
+import { ClassroomAutoSync } from "../classroom-auto-sync";
 import { CandidateCard } from "./candidate-card";
 
 export default function DashboardPage() {
@@ -26,10 +28,11 @@ async function Dashboard() {
   const userId = await requireStudent();
   const now = new Date();
   const supabase = await createSupabaseServerClient();
-  const [{ displayName, timeZone }, planner, study] = await Promise.all([
+  const [{ displayName, timeZone }, planner, study, stale] = await Promise.all([
     getStudentProfile(supabase, userId),
     getPlannerRepo(),
     getStudyRepo(),
+    classroomStale(userId, now),
   ]);
   const today = localDateOf(now, timeZone);
   // One day of slack so time-zone grouping never drops today's test; buildDashboard filters exactly.
@@ -48,6 +51,7 @@ async function Dashboard() {
 
   return (
     <>
+      <ClassroomAutoSync stale={stale} />
       <h1 className="text-2xl font-semibold">Welcome, {displayName ?? "friend"}</h1>
 
       {empty ? (
