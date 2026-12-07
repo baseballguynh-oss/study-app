@@ -80,7 +80,8 @@ describe("newOAuthStart", () => {
 });
 
 describe("sealOAuthState / openOAuthState", () => {
-  const payload = { userId: "u1", state: "st", codeVerifier: "v".repeat(86), expiresAt: 1_700_000_000_000 };
+  // A distinctive user id: a short one like "u1" turns up in random base64 now and then.
+  const payload = { userId: "user-id-sentinel-7f3a", state: "st", codeVerifier: "v".repeat(86), expiresAt: 1_700_000_000_000 };
 
   test("round-trips", () => {
     expect(openOAuthState(key, sealOAuthState(key, payload))).toEqual(payload);
@@ -89,7 +90,7 @@ describe("sealOAuthState / openOAuthState", () => {
   test("the cookie does not carry the verifier or user id in clear", () => {
     const sealed = sealOAuthState(key, payload);
     expect(sealed).not.toContain(payload.codeVerifier);
-    expect(sealed).not.toContain("u1");
+    expect(sealed).not.toContain(payload.userId);
   });
 
   test("a wrong key, a tampered value or garbage is null", () => {
