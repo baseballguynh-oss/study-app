@@ -1,8 +1,13 @@
+import type { ModelRequest } from "./model-input";
 import {
+  HelpModelError,
   HelpRepoError,
   type AssignmentContext,
   type HelpAttachment,
+  type HelpEvent,
+  type HelpFileStore,
   type HelpMessage,
+  type HelpModel,
   type HelpRepo,
   type HelpThread,
 } from "./types";
@@ -171,6 +176,59 @@ export function fakeHelpRepo(): FakeHelpRepo {
       for (const a of attachments) if (a.threadId === threadId && a.userId === userId && a.messageId === null) a.messageId = userMessageId;
       thread.updatedAt = tick();
       return { userMessageId, assistantMessageId };
+    },
+  };
+}
+
+/** One scripted model step: an event to yield, an error to throw, or a side effect (e.g. aborting the request). */
+export type FakeModelStep = HelpEvent | { type: "throw"; error: unknown } | { type: "call"; fn: () => void };
+
+export type FakeHelpModel = HelpModel & { calls: number; requests: ModelRequest[] };
+
+/**
+ * Scripted HelpModel. Like the SDK, it throws HelpModelError("API_ERROR") as soon as the signal is aborted.
+ * Defaults to one text event and an end_turn.
+ */
+export function fakeHelpModel(steps?: FakeModelStep[]): FakeHelpModel {
+  const script: FakeModelStep[] = steps ?? [
+    { type: "text", text: "Let's start." },
+    { type: "end", stopReason: "end_turn", inputTokens: 100, outputTokens: 10 },
+  ];
+  const model: FakeHelpModel = {
+    calls: 0,
+    requests: [],
+    async *stream(req, signal) {
+      model.calls++;
+      model.requests.push(req);
+      for (const step of script) {
+        if (signal.aborted) throw new HelpModelError("API_ERROR");
+        if (step.type === "throw") throw step.error;
+        if (step.type === "call") step.fn();
+        else yield step;
+      }
+      if (signal.aborted) throw new HelpModelError("API_ERROR");
+    },
+  };
+  return model;
+}
+
+export type FakeFileStore = HelpFileStore & { objects: Map<string, Uint8Array> };
+
+/** In-memory HelpFileStore. `get` of a missing path throws, like a missing Storage object. */
+export function fakeFileStore(): FakeFileStore {
+  const objects = new Map<string, Uint8Array>();
+  return {
+    objects,
+    async put(path, bytes) {
+      objects.set(path, bytes);
+    },
+    async get(path) {
+      const bytes = objects.get(path);
+      if (!bytes) throw new Error("object not found");
+      return bytes;
+    },
+    async remove(paths) {
+      for (const p of paths) objects.delete(p);
     },
   };
 }

@@ -5,7 +5,7 @@ import { gateAi } from "./gate";
 import type { AiFeature } from "./features";
 import { BadRequestError, ThreadNotFoundError, type GateResult, type PaywallRepo } from "./types";
 
-type Deps = { getAccess: () => Promise<UserAccess>; repo: PaywallRepo; now?: () => Date };
+export type AiGateDeps = { getAccess: () => Promise<UserAccess>; repo: PaywallRepo; now?: () => Date };
 
 export type AiCtx<R> = {
   userId: string;
@@ -17,11 +17,11 @@ export type AiCtx<R> = {
   refundUse(): Promise<void>;
 };
 
-let cachedDeps: Promise<Deps> | undefined;
+let cachedDeps: Promise<AiGateDeps> | undefined;
 
 // Real implementations are loaded lazily: they pull in server-only modules (next/headers, service role key).
 // The admin client is built once per module, not per request.
-function defaultDeps(): Promise<Deps> {
+function defaultDeps(): Promise<AiGateDeps> {
   cachedDeps ??= (async () => {
     const [{ getUserAccess }, { createSupabaseAdminClient }, { supabasePaywallRepo }] = await Promise.all([
       import("@/lib/supabase/server"),
@@ -45,7 +45,7 @@ export function withAiGate<R = unknown>(
   handler: (req: Request, ctx: AiCtx<R>) => Promise<Response>,
   opts: {
     getThreadId?: (req: Request, route: R) => Promise<string>;
-    deps?: Deps;
+    deps?: AiGateDeps;
     isAvailable?: () => boolean;
   } = {},
 ): (req: Request, route: R) => Promise<Response> {
@@ -53,7 +53,7 @@ export function withAiGate<R = unknown>(
     if (opts.isAvailable && !opts.isAvailable()) {
       return Response.json({ code: "AI_NOT_CONFIGURED" }, { status: 503 });
     }
-    let deps: Deps;
+    let deps: AiGateDeps;
     let userId: string;
     let threadId: string | undefined;
     let gate: GateResult;

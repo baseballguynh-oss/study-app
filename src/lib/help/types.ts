@@ -75,6 +75,13 @@ export interface HelpModel {
   stream(req: import("./model-input").ModelRequest, signal: AbortSignal): AsyncIterable<HelpEvent>;
 }
 
+/** Private file storage for help uploads (bucket "help-uploads"), reached only by the service role. */
+export interface HelpFileStore {
+  put(path: string, bytes: Uint8Array, mediaType: UploadMediaType): Promise<void>;
+  get(path: string): Promise<Uint8Array>;
+  remove(paths: string[]): Promise<void>;
+}
+
 /** A model failure reduced to a code; never carries model or student text. */
 export class HelpModelError extends Error {
   constructor(public code: "RATE_LIMITED" | "OVERLOADED" | "API_ERROR" | "TIMEOUT") {

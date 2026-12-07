@@ -1,0 +1,165 @@
+import { errorLogFields } from "@/lib/log-error";
+import type { AiCtx } from "@/lib/paywall/with-ai-gate";
+import { buildModelRequest, type FileBlock } from "./model-input";
+import { contextText } from "./prompts";
+import {
+  HelpModelError,
+  type HelpEvent,
+  type HelpFileStore,
+  type HelpModel,
+  type HelpRepo,
+  type HelpThread,
+} from "./types";
+
+export const REFUSAL_REPLY = "I can't help with that one. Let's get back to your schoolwork.";
+
+export type ReplyDeps = { repo: HelpRepo; model: HelpModel; files: HelpFileStore; log: (code: string) => void };
+
+export type ReplyLine =
+  | { type: "text"; text: string }
+  | { type: "done"; messageId: string; remaining: number | null }
+  | { type: "error"; code: "AI_UNAVAILABLE" | "AI_BUSY" };
+
+type End = Extract<HelpEvent, { type: "end" }>;
+
+/** A short, identifier-like suffix for a log code: the error's own code (Postgres, model) when it has one. Never its message. */
+const codeOf = (err: unknown): string => {
+  const f = errorLogFields(err);
+  return f.code ?? f.name;
+};
+
+/** `prefix`, plus the error's own short code (Postgres, Storage) when it has one. Never the message. */
+export const withCode = (prefix: string, err: unknown): string => {
+  const code = errorLogFields(err).code;
+  return code ? `${prefix}:${code}` : prefix;
+};
+
+/**
+ * Streams one help exchange as NDJSON: any number of `text` lines, then exactly one `done` or `error` line.
+ * - Nothing produced (model failure, client abort, setup failure): the use is refunded and nothing is saved.
+ * - Some text, then a failure or abort: the partial reply is saved as incomplete and the use stays spent.
+ * Logs carry codes only.
+ */
+export function runReply(
+  deps: ReplyDeps,
+  ctx: AiCtx<unknown>,
+  input: { thread: HelpThread; text: string },
+  signal: AbortSignal,
+): ReadableStream<Uint8Array> {
+  const { repo, model, files, log } = deps;
+  const { thread, text } = input;
+  const encoder = new TextEncoder();
+
+  return new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (line: ReplyLine) => {
+        try {
+          controller.enqueue(encoder.encode(`${JSON.stringify(line)}\n`));
+        } catch {
+          // The client went away and the stream was cancelled; keep going so the exchange is still settled.
+        }
+      };
+      try {
+        send(await exchange(send));
+      } catch (err) {
+        // Defensive: exchange() settles its own failures. Never leave the stream without a terminal line.
+        log(`HELP_REPLY_FAILED:${codeOf(err)}`);
+        send({ type: "error", code: "AI_UNAVAILABLE" });
+      } finally {
+        try {
+          controller.close();
+        } catch {
+          // already cancelled
+        }
+      }
+    },
+  });
+
+  async function recordUsage(end: End | undefined) {
+    try {
+      await ctx.recordUsage(end?.inputTokens ?? 0, end?.outputTokens ?? 0);
+    } catch (err) {
+      log(`HELP_USAGE_FAILED:${codeOf(err)}`);
+    }
+  }
+
+  async function save(reply: string, incomplete: boolean): Promise<string | null> {
+    try {
+      const ids = await repo.saveExchange(ctx.userId, thread.id, { content: text }, { content: reply, incomplete });
+      return ids.assistantMessageId;
+    } catch (err) {
+      log(withCode("HELP_SAVE_FAILED", err));
+      return null;
+    }
+  }
+
+  async function exchange(send: (line: ReplyLine) => void): Promise<ReplyLine> {
+    let request;
+    try {
+      const [history, context, attachments] = await Promise.all([
+        repo.listMessages(ctx.userId, thread.id),
+        repo.assignmentContext(ctx.userId, thread.id),
+        repo.listAttachments(ctx.userId, thread.id),
+      ]);
+      const blocks: FileBlock[] = await Promise.all(
+        attachments.map(async (a) => ({
+          attachmentId: a.id,
+          mediaType: a.mediaType,
+          base64: Buffer.from(await files.get(a.storagePath)).toString("base64"),
+        })),
+      );
+      request = buildModelRequest({
+        mode: thread.mode,
+        context: contextText(context, thread.title),
+        history,
+        newText: text,
+        files: blocks,
+      });
+    } catch (err) {
+      log(withCode("HELP_LOAD_FAILED", err));
+      await ctx.refundUse();
+      return { type: "error", code: "AI_UNAVAILABLE" };
+    }
+
+    let streamed = "";
+    let end: End | undefined;
+    let failure: unknown;
+    try {
+      for await (const event of model.stream(request, signal)) {
+        if (event.type === "text") {
+          streamed += event.text;
+          send(event);
+        } else {
+          end = event;
+        }
+      }
+    } catch (err) {
+      failure = err;
+    }
+
+    if (!end) {
+      // A client disconnect surfaces from the SDK as an API error; it is not a model failure.
+      const aborted = signal.aborted;
+      const modelCode = failure instanceof HelpModelError ? failure.code : undefined;
+      if (!aborted) log(modelCode ? `HELP_MODEL_${modelCode}` : failure ? `HELP_MODEL_FAILED:${codeOf(failure)}` : "HELP_MODEL_NO_END");
+      const code = !aborted && (modelCode === "RATE_LIMITED" || modelCode === "OVERLOADED") ? "AI_BUSY" : "AI_UNAVAILABLE";
+      if (streamed === "") {
+        await ctx.refundUse();
+      } else {
+        await save(streamed, true);
+        await recordUsage(undefined);
+      }
+      return { type: "error", code };
+    }
+
+    let reply = streamed;
+    if (end.stopReason === "refusal") {
+      if (streamed === "") send({ type: "text", text: REFUSAL_REPLY });
+      reply = REFUSAL_REPLY;
+    }
+    const messageId = await save(reply, false);
+    await recordUsage(end);
+    if (!messageId) return { type: "error", code: "AI_UNAVAILABLE" };
+    return { type: "done", messageId, remaining: ctx.gate.remaining };
+  }
+}
