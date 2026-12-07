@@ -67,8 +67,8 @@ afterEach(() => vi.useRealTimers());
 
 test("the panel gets only plain status props: no token, scopes or user id cross to the client", async () => {
   const props = await panelProps();
-  expect(Object.keys(props).sort()).toEqual(["disconnect", "lastSynced", "notice", "state", "syncNow", "welcome"]);
-  expect(props).toMatchObject({ state: "connected", lastSynced: "5 minutes ago", notice: null, welcome: false });
+  expect(Object.keys(props).sort()).toEqual(["disconnect", "firstSyncFailing", "lastSynced", "notice", "state", "syncNow", "welcome"]);
+  expect(props).toMatchObject({ state: "connected", lastSynced: "5 minutes ago", firstSyncFailing: false, notice: null, welcome: false });
   expect(props.syncNow).toBe(actions.syncNowAction);
   expect(props.disconnect).toBe(actions.disconnectClassroomAction);
   const json = JSON.stringify(props);
@@ -104,6 +104,29 @@ test("needs_reconnect and a never-synced connection map to their states", async 
   expect(await panelProps()).toMatchObject({ state: "needs_reconnect" });
   repo = fakeClassroomRepo({ connections: new Map([[U, conn({ lastSyncedAt: null })]]) }).repo;
   expect(await panelProps()).toMatchObject({ state: "connected", lastSynced: null });
+});
+
+test("a never-synced connection with a last error passes only firstSyncFailing true, never the error text", async () => {
+  repo = fakeClassroomRepo({ connections: new Map([[U, conn({ lastSyncedAt: null, lastError: "SECRET_ERR_CODE" })]]) }).repo;
+  const props = await panelProps();
+  expect(props).toMatchObject({ state: "connected", lastSynced: null, firstSyncFailing: true });
+  expect(JSON.stringify(props)).not.toContain("SECRET_ERR_CODE");
+});
+
+test.each([
+  ["never synced, no error", { lastSyncedAt: null, lastError: null }],
+  ["synced before, with an error", { lastError: "UNAVAILABLE" }],
+  ["needs reconnect, never synced, with an error", { status: "needs_reconnect" as const, lastSyncedAt: null, lastError: "INVALID_GRANT" }],
+])("firstSyncFailing is false when %s", async (_, over) => {
+  repo = fakeClassroomRepo({ connections: new Map([[U, conn(over)]]) }).repo;
+  expect((await panelProps()).firstSyncFailing).toBe(false);
+});
+
+test("firstSyncFailing is false when not configured or not connected", async () => {
+  repo = fakeClassroomRepo().repo;
+  expect((await panelProps()).firstSyncFailing).toBe(false);
+  configured = false;
+  expect((await panelProps()).firstSyncFailing).toBe(false);
 });
 
 test.each([

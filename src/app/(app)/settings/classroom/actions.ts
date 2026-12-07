@@ -56,22 +56,25 @@ export async function disconnectClassroomAction(): Promise<FormState> {
   return { error: null };
 }
 
+/** Why a sync did not run or did not finish. Plain codes only, safe to send to the client. */
+export type SyncNowResult = { synced: boolean; reason?: "too_soon" | "failed" | "not_configured" };
+
 /**
  * Syncs the student's Classroom now (then parses up to 10 of their pending items) unless it synced within
  * max(2 min, minAgeMs). Never throws to the client except the requireStudent redirect.
  */
-export async function syncNowAction(opts: { minAgeMs: number }): Promise<{ synced: boolean }> {
+export async function syncNowAction(opts: { minAgeMs: number }): Promise<SyncNowResult> {
   const userId = await requireStudent();
   try {
     const config = classroomConfig();
     const gateway = getClassroomGateway();
-    if (!config || !gateway) return { synced: false };
+    if (!config || !gateway) return { synced: false, reason: "not_configured" };
 
     const requested = opts?.minAgeMs;
     const minAgeMs = Math.max(MIN_SYNC_AGE_MS, Number.isSafeInteger(requested) ? requested : 0);
     const now = new Date();
     const repo = getClassroomRepo();
-    if (!(await repo.claimUserSync(userId, minAgeMs, now))) return { synced: false };
+    if (!(await repo.claimUserSync(userId, minAgeMs, now))) return { synced: false, reason: "too_soon" };
 
     const log = (code: string) => logCode("syncNow", code);
     const timeZoneOf = getTimeZoneOf();
@@ -102,9 +105,9 @@ export async function syncNowAction(opts: { minAgeMs: number }): Promise<{ synce
     revalidatePath("/planner");
     revalidatePath("/dashboard");
     revalidatePath("/settings/classroom");
-    return { synced: result === "synced" };
+    return result === "synced" ? { synced: true } : { synced: false, reason: "failed" };
   } catch (err) {
     logCode("syncNow", codeOf(err));
-    return { synced: false };
+    return { synced: false, reason: "failed" };
   }
 }

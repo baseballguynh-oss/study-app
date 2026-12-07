@@ -9,19 +9,21 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 
 import { ConnectionPanel, type ConnectionPanelProps } from "./connection-panel";
 
-const syncNow = vi.fn(async () => ({ synced: true }));
+type SyncResult = Awaited<ReturnType<ConnectionPanelProps["syncNow"]>>;
+const syncNow = vi.fn<ConnectionPanelProps["syncNow"]>(async () => ({ synced: true }));
 const disconnect = vi.fn(async () => ({ error: null as string | null }));
 
 beforeEach(() => {
   toast.mockReset();
   replace.mockReset();
-  syncNow.mockClear();
+  syncNow.mockReset().mockResolvedValue({ synced: true });
   disconnect.mockReset().mockResolvedValue({ error: null });
 });
 
 const props = (over: Partial<ConnectionPanelProps> = {}): ConnectionPanelProps => ({
   state: "not_connected",
   lastSynced: null,
+  firstSyncFailing: false,
   notice: null,
   welcome: false,
   syncNow,
@@ -70,6 +72,12 @@ test("connected: shows the last sync time and offers Sync now and Disconnect", (
 test("connected before the first sync says the first sync is in progress", () => {
   render(<ConnectionPanel {...props({ state: "connected", lastSynced: null })} />);
   expect(screen.getByText("Connected. First sync in progress.")).toBeInTheDocument();
+});
+
+test("connected, never synced, with a failing first sync says so instead of in progress", () => {
+  render(<ConnectionPanel {...props({ state: "connected", lastSynced: null, firstSyncFailing: true })} />);
+  expect(screen.getByText("Connected. We couldn't sync yet. We'll keep trying.")).toBeInTheDocument();
+  expect(screen.queryByText("Connected. First sync in progress.")).not.toBeInTheDocument();
 });
 
 test("needs reconnect: explains and links Reconnect to the OAuth start route", () => {
@@ -153,4 +161,37 @@ test("Disconnect calls the action; its error shows in an alert", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Disconnect" }));
   await waitFor(() => expect(disconnect).toHaveBeenCalledTimes(1));
   expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong. Please try again.");
+});
+
+test("while Sync now runs the button reads Syncing\u2026 and is disabled, then returns to Sync now", async () => {
+  let finish!: (r: SyncResult) => void;
+  syncNow.mockImplementation(() => new Promise<SyncResult>((resolve) => (finish = resolve)));
+  render(<ConnectionPanel {...props({ state: "connected", lastSynced: "1 hour ago" })} />);
+  await userEvent.click(screen.getByRole("button", { name: "Sync now" }));
+  const busy = await screen.findByRole("button", { name: "Syncing\u2026" });
+  expect(busy).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Sync now" })).not.toBeInTheDocument();
+  finish({ synced: true });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Sync now" })).toBeEnabled());
+});
+
+test.each([
+  [{ synced: true }, "Classroom synced."],
+  [{ synced: false, reason: "too_soon" }, "Already up to date."],
+  [{ synced: false, reason: "failed" }, "Couldn't sync right now. We'll try again soon."],
+  [{ synced: false, reason: "not_configured" }, "Couldn't sync right now. We'll try again soon."],
+] as const)("Sync now result %j shows the toast %s", async (result, text) => {
+  syncNow.mockResolvedValue(result);
+  render(<ConnectionPanel {...props({ state: "connected", lastSynced: "1 hour ago" })} />);
+  await userEvent.click(screen.getByRole("button", { name: "Sync now" }));
+  await waitFor(() => expect(toast).toHaveBeenCalledWith(text));
+  expect(toast).toHaveBeenCalledTimes(1);
+});
+
+test("a Sync now call that rejects shows the try-again toast and re-enables the button", async () => {
+  syncNow.mockRejectedValue(new Error("network"));
+  render(<ConnectionPanel {...props({ state: "connected", lastSynced: "1 hour ago" })} />);
+  await userEvent.click(screen.getByRole("button", { name: "Sync now" }));
+  await waitFor(() => expect(toast).toHaveBeenCalledWith("Couldn't sync right now. We'll try again soon."));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Sync now" })).toBeEnabled());
 });

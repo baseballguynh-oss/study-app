@@ -8,6 +8,7 @@ import { ErrorText } from "@/components/forms/error-text";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { INITIAL_FORM_STATE, type FormState } from "@/lib/actions/form-state";
+import type { SyncNowResult } from "./actions";
 
 export type ClassroomPanelState = "not_configured" | "not_connected" | "connected" | "needs_reconnect";
 export type ClassroomNotice = "connected" | "denied" | "missing_scopes" | "error";
@@ -17,15 +18,21 @@ export type ConnectionPanelProps = {
   state: ClassroomPanelState;
   /** e.g. "5 minutes ago", computed on the server; null before the first sync. */
   lastSynced: string | null;
+  /** Never synced and the last attempt failed. A boolean only: the error code stays on the server. */
+  firstSyncFailing: boolean;
   /** From the OAuth callback's ?status=. */
   notice: ClassroomNotice | null;
   /** From onboarding (?welcome=1). */
   welcome: boolean;
-  syncNow: (opts: { minAgeMs: number }) => Promise<{ synced: boolean }>;
+  syncNow: (opts: { minAgeMs: number }) => Promise<SyncNowResult>;
   disconnect: () => Promise<FormState>;
 };
 
 const CONNECT_HREF = "/api/google/connect";
+
+const SYNC_TRY_AGAIN = "Couldn't sync right now. We'll try again soon.";
+const syncToast = (r: SyncNowResult | undefined) =>
+  r?.synced ? "Classroom synced." : r?.reason === "too_soon" ? "Already up to date." : SYNC_TRY_AGAIN;
 
 const NOTICES: Record<Exclude<ClassroomNotice, "connected">, string> = {
   denied: "You didn't give access, so nothing was connected.",
@@ -33,7 +40,15 @@ const NOTICES: Record<Exclude<ClassroomNotice, "connected">, string> = {
   error: "Something went wrong connecting Google Classroom. Please try again.",
 };
 
-export function ConnectionPanel({ state, lastSynced, notice: initialNotice, welcome, syncNow, disconnect }: ConnectionPanelProps) {
+export function ConnectionPanel({
+  state,
+  lastSynced,
+  firstSyncFailing,
+  notice: initialNotice,
+  welcome,
+  syncNow,
+  disconnect,
+}: ConnectionPanelProps) {
   const router = useRouter();
   // The notice from the first render stays on screen after the URL drops ?status=.
   const [notice] = useState(initialNotice);
@@ -62,7 +77,13 @@ export function ConnectionPanel({ state, lastSynced, notice: initialNotice, welc
               {NOTICES[notice]}
             </p>
           ) : null}
-          <StateBody state={state} lastSynced={lastSynced} syncNow={syncNow} disconnect={disconnect} />
+          <StateBody
+            state={state}
+            lastSynced={lastSynced}
+            firstSyncFailing={firstSyncFailing}
+            syncNow={syncNow}
+            disconnect={disconnect}
+          />
         </CardContent>
       </Card>
       {welcome ? (
@@ -77,9 +98,10 @@ export function ConnectionPanel({ state, lastSynced, notice: initialNotice, welc
 function StateBody({
   state,
   lastSynced,
+  firstSyncFailing,
   syncNow,
   disconnect,
-}: Pick<ConnectionPanelProps, "state" | "lastSynced" | "syncNow" | "disconnect">) {
+}: Pick<ConnectionPanelProps, "state" | "lastSynced" | "firstSyncFailing" | "syncNow" | "disconnect">) {
   switch (state) {
     case "not_configured":
       return <p>Google Classroom isn&apos;t set up for this app yet. You can still add tests and assignments yourself.</p>;
@@ -109,27 +131,43 @@ function StateBody({
         </>
       );
     case "connected":
-      return <Connected lastSynced={lastSynced} syncNow={syncNow} disconnect={disconnect} />;
+      return <Connected lastSynced={lastSynced} firstSyncFailing={firstSyncFailing} syncNow={syncNow} disconnect={disconnect} />;
   }
 }
 
-function Connected({ lastSynced, syncNow, disconnect }: Pick<ConnectionPanelProps, "lastSynced" | "syncNow" | "disconnect">) {
+function statusLine(lastSynced: string | null, firstSyncFailing: boolean): string {
+  if (lastSynced) return `Connected. Last synced ${lastSynced}.`;
+  return firstSyncFailing ? "Connected. We couldn't sync yet. We'll keep trying." : "Connected. First sync in progress.";
+}
+
+function Connected({
+  lastSynced,
+  firstSyncFailing,
+  syncNow,
+  disconnect,
+}: Pick<ConnectionPanelProps, "lastSynced" | "firstSyncFailing" | "syncNow" | "disconnect">) {
   const [syncing, startSync] = useTransition();
   const [disconnectState, runDisconnect, disconnecting] = useActionState(() => disconnect(), INITIAL_FORM_STATE);
   return (
     <>
-      <p>{lastSynced ? `Connected. Last synced ${lastSynced}.` : "Connected. First sync in progress."}</p>
+      <p>{statusLine(lastSynced, firstSyncFailing)}</p>
       <div className="flex flex-wrap gap-2">
         <Button
           disabled={syncing}
           onClick={() =>
             // The server clamps the minimum age (2 min) and refreshes the page when it syncs.
             startSync(async () => {
-              await syncNow({ minAgeMs: 0 });
+              let result: SyncNowResult | undefined;
+              try {
+                result = await syncNow({ minAgeMs: 0 });
+              } catch {
+                result = undefined; // a network failure reads like a failed sync
+              }
+              toast(syncToast(result));
             })
           }
         >
-          Sync now
+          {syncing ? "Syncing\u2026" : "Sync now"}
         </Button>
         <form action={runDisconnect}>
           <Button type="submit" variant="outline" disabled={disconnecting}>
