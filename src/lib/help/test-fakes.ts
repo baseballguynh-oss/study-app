@@ -223,14 +223,16 @@ export function fakeHelpModel(steps?: FakeModelStep[]): FakeHelpModel {
   return model;
 }
 
-export type FakeFileStore = HelpFileStore & { objects: Map<string, Uint8Array> };
+export type FakeFileStore = HelpFileStore & { objects: Map<string, Uint8Array>; failPut: boolean };
 
-/** In-memory HelpFileStore. `get` of a missing path throws, like a missing Storage object. */
+/** In-memory HelpFileStore. `get` of a missing path throws, like a missing Storage object; `failPut` makes `put` throw. */
 export function fakeFileStore(): FakeFileStore {
   const objects = new Map<string, Uint8Array>();
-  return {
+  const store: FakeFileStore = {
     objects,
+    failPut: false,
     async put(path, bytes) {
+      if (store.failPut) throw new Error("storage down");
       objects.set(path, bytes);
     },
     async get(path) {
@@ -242,4 +244,5 @@ export function fakeFileStore(): FakeFileStore {
       for (const p of paths) objects.delete(p);
     },
   };
+  return store;
 }
