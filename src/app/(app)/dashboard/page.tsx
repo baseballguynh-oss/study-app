@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { AssignmentItem } from "@/components/planner/assignment-item";
 import { requireStudent } from "@/lib/auth/page-access";
-import { classroomStale } from "@/lib/classroom/stale";
+import { classroomState } from "@/lib/classroom/stale";
 import { buildDashboard, candidatePrompt } from "@/lib/planner/dashboard";
 import { getPlannerRepo } from "@/lib/planner/server";
 import { getStudentProfile } from "@/lib/profile/student-profile";
@@ -28,11 +28,11 @@ async function Dashboard() {
   const userId = await requireStudent();
   const now = new Date();
   const supabase = await createSupabaseServerClient();
-  const [{ displayName, timeZone }, planner, study, stale] = await Promise.all([
+  const [{ displayName, timeZone }, planner, study, classroom] = await Promise.all([
     getStudentProfile(supabase, userId),
     getPlannerRepo(),
     getStudyRepo(),
-    classroomStale(userId, now),
+    classroomState(userId, now),
   ]);
   const today = localDateOf(now, timeZone);
   // One day of slack so time-zone grouping never drops today's test; buildDashboard filters exactly.
@@ -51,8 +51,17 @@ async function Dashboard() {
 
   return (
     <>
-      <ClassroomAutoSync stale={stale} />
+      <ClassroomAutoSync stale={classroom.stale} />
       <h1 className="text-2xl font-semibold">Welcome, {displayName ?? "friend"}</h1>
+
+      {classroom.needsReconnect ? (
+        <p role="status" className="rounded-md border p-3 text-sm">
+          Your Google Classroom connection stopped working. Reconnect to keep your classes up to date.{" "}
+          <Link href="/settings/classroom" className="underline">
+            Reconnect
+          </Link>
+        </p>
+      ) : null}
 
       {empty ? (
         <p className="text-muted-foreground">

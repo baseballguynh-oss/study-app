@@ -1,4 +1,11 @@
-import { GoogleError, type ClassroomGateway, type GCourse, type GItem, type GSubmission } from "./types";
+import {
+  GoogleError,
+  type ClassroomGateway,
+  type GCourse,
+  type GItem,
+  type GSubmission,
+  type ListCourseWorkOptions,
+} from "./types";
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
@@ -60,6 +67,20 @@ function mapDue(w: Json): GItem["due"] {
     out.time = {};
   }
   return out;
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Whether an item's due date (a UTC calendar date) is on or after the day before `from`'s UTC date. No due is never.
+ * The day of slack keeps an untimed due in a westward zone (its 23:59 local is the next UTC day); keeping a little
+ * too much is harmless because sync's assignment filter decides exactly.
+ */
+function dueOnOrAfter(due: GItem["due"], from: Date): boolean {
+  if (!due) return false;
+  const { year, month, day } = due.date;
+  const dueDay = Date.UTC(year, month - 1, day);
+  return !Number.isNaN(dueDay) && dueDay >= Math.floor(from.getTime() / DAY_MS) * DAY_MS - DAY_MS;
 }
 
 export function googleClassroomGateway(opts: GoogleGatewayOptions): ClassroomGateway {
@@ -149,13 +170,20 @@ export function googleClassroomGateway(opts: GoogleGatewayOptions): ClassroomGat
     return out;
   }
 
-  function mapItem(kind: GItem["kind"], courseId: string, r: Json): GItem | null {
+  /**
+   * Null stops the (updateTime-ordered) listing at the first item older than 60 days. With `keepOlderDueFrom`, an
+   * older coursework item due on or after that date is kept and any other older item is skipped (undefined).
+   */
+  function mapItem(kind: GItem["kind"], courseId: string, r: Json, keepOlderDueFrom?: Date): GItem | null | undefined {
     const id = str(r.id);
     const updatedAt = str(r.updateTime) ?? str(r.creationTime);
     if (!id || !updatedAt) throw new GoogleError("BAD_RESPONSE");
     const updatedMs = Date.parse(updatedAt);
     if (Number.isNaN(updatedMs)) throw new GoogleError("BAD_RESPONSE");
-    if (updatedMs < now().getTime() - MAX_AGE_MS) return null;
+    if (updatedMs < now().getTime() - MAX_AGE_MS) {
+      if (!keepOlderDueFrom) return null;
+      if (kind !== "coursework" || !dueOnOrAfter(mapDue(r), keepOlderDueFrom)) return undefined;
+    }
     const link = str(r.alternateLink);
     const item: GItem = {
       kind,
@@ -231,14 +259,15 @@ export function googleClassroomGateway(opts: GoogleGatewayOptions): ClassroomGat
       );
     },
 
-    listCourseWork(accessToken, courseId) {
+    listCourseWork(accessToken, courseId, listOpts?: ListCourseWorkOptions) {
+      const keepOlderDueFrom = listOpts?.keepOlderDueFrom;
       return collect(
         accessToken,
         `${courseBase(courseId)}/courseWork`,
         { orderBy: "updateTime desc", pageSize: "40" },
         "courseWork",
         COURSEWORK_CAP,
-        (r) => mapItem("coursework", courseId, r),
+        (r) => mapItem("coursework", courseId, r, keepOlderDueFrom),
       );
     },
 

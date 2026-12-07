@@ -194,26 +194,26 @@ describe("syncNowAction", () => {
   test("called twice inside 2 minutes syncs once", async () => {
     expect(await syncNowAction({ minAgeMs: 0 })).toEqual({ synced: true });
     vi.setSystemTime(new Date(NOW.getTime() + 60_000));
-    expect(await syncNowAction({ minAgeMs: 0 })).toEqual({ synced: false });
+    expect(await syncNowAction({ minAgeMs: 0 })).toEqual({ synced: false, reason: "too_soon" });
     expect(syncUser).toHaveBeenCalledTimes(1);
   });
 
   test("minAgeMs is clamped to at least 2 minutes on the server", async () => {
     repoState.connections.set(U, conn({ lastSyncedAt: ago(90_000) }));
-    expect(await syncNowAction({ minAgeMs: 1 })).toEqual({ synced: false });
+    expect(await syncNowAction({ minAgeMs: 1 })).toEqual({ synced: false, reason: "too_soon" });
     repoState.connections.set(U, conn({ lastSyncedAt: ago(3 * 60_000) }));
     expect(await syncNowAction({ minAgeMs: 1 })).toEqual({ synced: true });
   });
 
   test("a larger minAgeMs is honoured", async () => {
     repoState.connections.set(U, conn({ lastSyncedAt: ago(10 * 60_000) }));
-    expect(await syncNowAction({ minAgeMs: 30 * 60_000 })).toEqual({ synced: false });
+    expect(await syncNowAction({ minAgeMs: 30 * 60_000 })).toEqual({ synced: false, reason: "too_soon" });
     expect(syncUser).not.toHaveBeenCalled();
   });
 
   test.each([[NaN], [-5], [1.5], ["600000"], [undefined]])("a bad minAgeMs (%s) falls back to 2 minutes without throwing", async (bad) => {
     repoState.connections.set(U, conn({ lastSyncedAt: ago(90_000) }));
-    expect(await syncNowAction({ minAgeMs: bad as number })).toEqual({ synced: false });
+    expect(await syncNowAction({ minAgeMs: bad as number })).toEqual({ synced: false, reason: "too_soon" });
     repoState.connections.set(U, conn({ lastSyncedAt: ago(3 * 60_000) }));
     expect(await syncNowAction({ minAgeMs: bad as number })).toEqual({ synced: true });
   });
@@ -222,9 +222,9 @@ describe("syncNowAction", () => {
     expect(await syncNowAction(undefined as unknown as { minAgeMs: number })).toEqual({ synced: true });
   });
 
-  test("Classroom not configured: returns synced false without creating the repo", async () => {
+  test("Classroom not configured: returns synced false, reason not_configured, without creating the repo", async () => {
     googleConfigured = false;
-    expect(await syncNowAction({ minAgeMs: 0 })).toEqual({ synced: false });
+    expect(await syncNowAction({ minAgeMs: 0 })).toEqual({ synced: false, reason: "not_configured" });
     expect(calls).toEqual(["requireStudent"]);
     expect(syncUser).not.toHaveBeenCalled();
   });
@@ -235,14 +235,14 @@ describe("syncNowAction", () => {
     expect(parsePendingItems).not.toHaveBeenCalled();
   });
 
-  test("a sync that ends needs_reconnect reports synced false", async () => {
-    syncUser.mockResolvedValue("needs_reconnect");
-    expect(await syncNowAction({ minAgeMs: 0 })).toEqual({ synced: false });
+  test.each([["needs_reconnect"], ["failed"], ["skipped"]])("a sync that ends %s reports synced false, reason failed", async (outcome) => {
+    syncUser.mockResolvedValue(outcome);
+    expect(await syncNowAction({ minAgeMs: 0 })).toEqual({ synced: false, reason: "failed" });
   });
 
-  test("a sync that throws returns synced false and logs a code only", async () => {
+  test("a sync that throws returns synced false, reason failed, and logs a code only", async () => {
     syncUser.mockRejectedValue(Object.assign(new Error(`boom ${REFRESH}`), { code: "XX000" }));
-    expect(await syncNowAction({ minAgeMs: 0 })).toEqual({ synced: false });
+    expect(await syncNowAction({ minAgeMs: 0 })).toEqual({ synced: false, reason: "failed" });
     expect(errorLog).toHaveBeenCalled();
     expectCodeOnlyLogs();
   });

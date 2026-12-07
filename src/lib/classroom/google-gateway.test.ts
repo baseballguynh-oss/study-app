@@ -223,6 +223,90 @@ describe("listCourseWork", () => {
   });
 });
 
+describe("listCourseWork keepOlderDueFrom (first sync)", () => {
+  const OLD = "2026-08-01T00:00:00Z"; // before the 2026-10-06 cutoff
+  const due = (i: number, year: number, month: number, day: number, updateTime = OLD) => ({
+    ...work(i, updateTime),
+    dueDate: { year, month, day },
+  });
+  // 2026-11-21 in UTC; the time of day does not matter, only the UTC date. Items due from 2026-11-20 are kept (one
+  // day of slack so an untimed due in a westward zone is never lost; sync's assignment filter decides exactly).
+  const FROM = new Date("2026-11-21T18:30:00Z");
+
+  const pages = [
+    {
+      courseWork: [work(1), due(2, 2027, 1, 15), work(3, OLD), due(4, 2026, 11, 20), due(8, 2026, 11, 19)],
+      nextPageToken: "p1",
+    },
+    { courseWork: [due(5, 2026, 11, 21), work(6, "2026-10-07T00:00:00Z"), due(7, 2025, 12, 1)] },
+  ];
+
+  it("keeps an old item due on or after the day before the date, skips old items with no or an earlier due, and keeps paging", async () => {
+    const { gw, calls } = harness((_c, n) => json(pages[n]));
+    const items = await gw.listCourseWork("t", "c1", { keepOlderDueFrom: FROM });
+    expect(items.map((i) => i.id)).toEqual(["w1", "w2", "w4", "w5", "w6"]);
+    expect(items[1]).toMatchObject({ id: "w2", updatedAt: OLD, due: { date: { year: 2027, month: 1, day: 15 } } });
+    expect(calls).toHaveLength(2);
+    expect(new URL(calls[1].url).searchParams.get("pageToken")).toBe("p1");
+  });
+
+  it("a westward untimed due exactly 14 days back is kept: the boundary is the UTC date minus one day", async () => {
+    // First connect at 2026-12-06T03:00Z (Dec 5, 7 pm in Los Angeles): the window starts 2026-11-22T03:00Z. An
+    // untimed due of Nov 21 means Nov 21, 23:59 in Los Angeles (Nov 22, 07:59Z), inside the window.
+    const from = new Date("2026-11-22T03:00:00Z");
+    const { gw } = harness(() => json({ courseWork: [due(1, 2026, 11, 22), due(2, 2026, 11, 21), due(3, 2026, 11, 20)] }));
+    expect((await gw.listCourseWork("t", "c1", { keepOlderDueFrom: from })).map((i) => i.id)).toEqual(["w1", "w2"]);
+  });
+
+  /** Runs `fn` with the process time zone pinned (this project runs in forks, so setting TZ applies). */
+  async function inTimeZone(tz: string, fn: () => Promise<void>): Promise<void> {
+    const prev = process.env.TZ;
+    process.env.TZ = tz;
+    try {
+      await fn();
+    } finally {
+      if (prev === undefined) delete process.env.TZ;
+      else process.env.TZ = prev;
+    }
+  }
+
+  it.each([
+    // Local date Nov 20: a local-date boundary would also keep Nov 19.
+    ["America/Los_Angeles", "2026-11-21T02:00:00Z", 20],
+    // Local date Nov 22: a local-date boundary would skip Nov 20.
+    ["Pacific/Kiritimati", "2026-11-21T23:30:00Z", 22],
+  ])("compares UTC dates, not local ones (TZ=%s, from %s)", async (tz, iso, localDay) => {
+    await inTimeZone(tz, async () => {
+      const from = new Date(iso);
+      expect(from.getDate()).toBe(localDay); // the pin took effect: the local and UTC dates differ
+      expect(from.getUTCDate()).toBe(21);
+      const { gw } = harness(() => json({ courseWork: [due(1, 2026, 11, 21), due(2, 2026, 11, 20), due(3, 2026, 11, 19)] }));
+      expect((await gw.listCourseWork("t", "c1", { keepOlderDueFrom: from })).map((i) => i.id)).toEqual(["w1", "w2"]);
+    });
+  });
+
+  it("without the option the old item still stops paging, even with a future due", async () => {
+    const { gw, calls } = harness((_c, n) => json(pages[n]));
+    const items = await gw.listCourseWork("t", "c1");
+    expect(items.map((i) => i.id)).toEqual(["w1"]);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("the 100 cap still bounds the listing", async () => {
+    const { gw, calls } = harness((_c, n) =>
+      json({ courseWork: Array.from({ length: 40 }, (_, i) => due(n * 40 + i, 2027, 1, 1)), nextPageToken: `p${n + 1}` }),
+    );
+    expect(await gw.listCourseWork("t", "c1", { keepOlderDueFrom: FROM })).toHaveLength(100);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("MAX_PAGES still bounds the listing when every old item is skipped", async () => {
+    const { gw, calls } = harness(() => json({ courseWork: [work(1, OLD), due(2, 2025, 1, 1)], nextPageToken: "again" }));
+    expect(await gw.listCourseWork("t", "c1", { keepOlderDueFrom: FROM })).toEqual([]);
+    expect(calls).toHaveLength(20);
+  });
+});
+
 describe("listAnnouncements", () => {
   it("uses the first non-empty line as title and the whole text as body", async () => {
     const text = "\n\n  Hello class  \nSecond line";

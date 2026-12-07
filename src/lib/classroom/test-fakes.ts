@@ -67,8 +67,8 @@ export function fakeClassroomGateway(seed: FakeSeed = {}): FakeClassroomGateway 
       enter("listActiveCourses", [accessToken]);
       return [...(seed.courses ?? [])];
     },
-    async listCourseWork(accessToken, courseId) {
-      enter("listCourseWork", [accessToken, courseId], courseId);
+    async listCourseWork(accessToken, courseId, opts) {
+      enter("listCourseWork", opts === undefined ? [accessToken, courseId] : [accessToken, courseId, opts], courseId);
       return [...(seed.coursework?.[courseId] ?? [])];
     },
     async listAnnouncements(accessToken, courseId) {

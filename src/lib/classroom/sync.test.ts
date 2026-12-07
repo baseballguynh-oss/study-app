@@ -46,7 +46,10 @@ function seed(over: FakeSeed = {}): FakeSeed {
   };
 }
 
-function setup(s: FakeSeed = seed(), opts: { sealedFor?: string; status?: "active" | "needs_reconnect"; connected?: boolean } = {}) {
+function setup(
+  s: FakeSeed = seed(),
+  opts: { sealedFor?: string; status?: "active" | "needs_reconnect"; connected?: boolean; lastSyncedAt?: string | null } = {},
+) {
   const gateway = fakeClassroomGateway(s);
   const { repo, state } = fakeClassroomRepo();
   if (opts.connected !== false) {
@@ -55,7 +58,7 @@ function setup(s: FakeSeed = seed(), opts: { sealedFor?: string; status?: "activ
       sealedToken: sealToken(KEY, opts.sealedFor ?? U, REFRESH),
       scopes: [],
       status: opts.status ?? "active",
-      lastSyncedAt: null,
+      lastSyncedAt: opts.lastSyncedAt ?? null,
       syncStartedAt: NOW.toISOString(),
       lastError: null,
     });
@@ -466,5 +469,32 @@ describe("syncUser", () => {
       logged += t.log.mock.calls.length;
     }
     expect(logged).toBeGreaterThan(0);
+  });
+});
+
+describe("syncUser first-sync coursework window", () => {
+  const twoCourses = () => seed({ courses: [{ id: "c1", name: "Biology" }, { id: "c2", name: "History" }] });
+
+  it("the first sync asks every course for older coursework due from 14 days ago", async () => {
+    const t = setup(twoCourses());
+    expect(await t.run()).toBe("synced");
+    const from = new Date(NOW.getTime() - 14 * 86_400_000);
+    const cw = t.gateway.calls.filter((c) => c.method === "listCourseWork");
+    expect(cw).toEqual([
+      { method: "listCourseWork", args: [ACCESS, "c1", { keepOlderDueFrom: from }] },
+      { method: "listCourseWork", args: [ACCESS, "c2", { keepOlderDueFrom: from }] },
+    ]);
+    // Announcements are unchanged.
+    expect(t.gateway.calls.filter((c) => c.method === "listAnnouncements").every((c) => c.args.length === 2)).toBe(true);
+  });
+
+  it("a later sync does not pass the option", async () => {
+    const t = setup(twoCourses(), { lastSyncedAt: "2026-12-05T11:00:00.000Z" });
+    expect(await t.run()).toBe("synced");
+    const cw = t.gateway.calls.filter((c) => c.method === "listCourseWork");
+    expect(cw).toEqual([
+      { method: "listCourseWork", args: [ACCESS, "c1"] },
+      { method: "listCourseWork", args: [ACCESS, "c2"] },
+    ]);
   });
 });

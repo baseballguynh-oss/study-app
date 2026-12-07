@@ -44,6 +44,8 @@ export async function ClassroomSettings({ searchParams }: { searchParams: Promis
       <ConnectionPanel
         state={state}
         lastSynced={state === "connected" && conn?.lastSyncedAt ? timeAgo(conn.lastSyncedAt, new Date()) : null}
+        // Only a boolean crosses: the error code itself stays on the server.
+        firstSyncFailing={state === "connected" && conn?.lastSyncedAt === null && conn.lastError !== null}
         notice={status !== undefined && Object.hasOwn(NOTICE_OF, status) ? NOTICE_OF[status] : null}
         welcome={one(params.welcome) === "1"}
         syncNow={syncNowAction}

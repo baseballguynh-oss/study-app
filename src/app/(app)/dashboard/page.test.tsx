@@ -19,8 +19,8 @@ vi.mock("../planner/actions", () => ({
   dismissTestAction: vi.fn(),
   toggleAssignmentAction: vi.fn(),
 }));
-const classroomStale = vi.fn();
-vi.mock("@/lib/classroom/stale", () => ({ classroomStale: (...a: unknown[]) => classroomStale(...a) }));
+const classroomState = vi.fn();
+vi.mock("@/lib/classroom/stale", () => ({ classroomState: (...a: unknown[]) => classroomState(...a) }));
 vi.mock("../classroom-auto-sync", () => ({
   ClassroomAutoSync: ({ stale }: { stale: boolean }) => <span data-testid="auto-sync" data-stale={String(stale)} />,
 }));
@@ -33,7 +33,7 @@ beforeEach(() => {
   listAssignments.mockReset().mockResolvedValue([]);
   listDecks.mockReset().mockResolvedValue([]);
   getStudentProfile.mockReset().mockResolvedValue({ displayName: "Sam", timeZone: "America/Los_Angeles" });
-  classroomStale.mockReset().mockResolvedValue(false);
+  classroomState.mockReset().mockResolvedValue({ stale: false, needsReconnect: false });
 });
 
 const test_ = (o: Partial<PlannerTest> & { id: string }): PlannerTest => ({
@@ -163,10 +163,29 @@ test("renders sections in order: candidates, overdue, days, cards to review", as
 });
 
 test("the Classroom auto-sync gets the server-computed stale flag for the signed-in student", async () => {
-  classroomStale.mockResolvedValue(true);
+  classroomState.mockResolvedValue({ stale: true, needsReconnect: false });
   await renderPage();
   expect(await screen.findByTestId("auto-sync")).toHaveAttribute("data-stale", "true");
-  expect(classroomStale).toHaveBeenCalledWith("user-1", new Date("2026-12-04T07:30:00Z"));
+  expect(classroomState).toHaveBeenCalledWith("user-1", new Date("2026-12-04T07:30:00Z"));
+  expect(classroomState).toHaveBeenCalledTimes(1);
+});
+
+const RECONNECT_NOTICE = "Your Google Classroom connection stopped working. Reconnect to keep your classes up to date.";
+
+test("a connection that needs reconnecting shows the notice with a Reconnect link to the Classroom settings", async () => {
+  classroomState.mockResolvedValue({ stale: false, needsReconnect: true });
+  await renderPage();
+  expect(await screen.findByText(RECONNECT_NOTICE)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Reconnect" })).toHaveAttribute("href", "/settings/classroom");
+  expect(screen.getByTestId("auto-sync")).toHaveAttribute("data-stale", "false");
+});
+
+test("no reconnect notice when the connection is fine", async () => {
+  classroomState.mockResolvedValue({ stale: true, needsReconnect: false });
+  await renderPage();
+  await screen.findByTestId("auto-sync");
+  expect(screen.queryByText(RECONNECT_NOTICE)).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Reconnect" })).not.toBeInTheDocument();
 });
 
 test("the auto-sync is told the connection is fresh when it is", async () => {
@@ -177,5 +196,5 @@ test("the auto-sync is told the connection is fresh when it is", async () => {
 test("the stale check waits for the access gate", async () => {
   requireStudent.mockReturnValue(new Promise(() => {}));
   await renderShell();
-  expect(classroomStale).not.toHaveBeenCalled();
+  expect(classroomState).not.toHaveBeenCalled();
 });
