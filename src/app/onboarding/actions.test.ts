@@ -7,6 +7,10 @@ vi.mock("@/lib/supabase/server", () => ({ getCurrentUserId: () => getCurrentUser
 vi.mock("@/lib/supabase/admin", () => ({ createSupabaseAdminClient: () => ({}) }));
 const completeOnboarding = vi.fn();
 vi.mock("@/lib/profile/save-onboarding", () => ({ completeOnboarding: (...a: unknown[]) => completeOnboarding(...a) }));
+let classroomConfigured = true;
+vi.mock("@/lib/classroom/config", () => ({
+  classroomConfig: () => (classroomConfigured ? { clientId: "id", clientSecret: "secret", tokenKey: Buffer.alloc(32) } : null),
+}));
 
 import { saveOnboarding } from "./actions";
 
@@ -25,11 +29,18 @@ async function redirectUrl(p: Promise<unknown>): Promise<string | null> {
 beforeEach(() => {
   getCurrentUserId.mockReset().mockResolvedValue("user-1");
   completeOnboarding.mockReset();
+  classroomConfigured = true;
 });
 
 test.each(["saved", "already_onboarded"])("a %s profile continues to the Classroom welcome step", async (result) => {
   completeOnboarding.mockResolvedValue(result);
   expect(await redirectUrl(saveOnboarding({ error: null }, valid()))).toBe("/settings/classroom?welcome=1");
+});
+
+test.each(["saved", "already_onboarded"])("a %s profile skips the Classroom step when Classroom isn't set up", async (result) => {
+  classroomConfigured = false;
+  completeOnboarding.mockResolvedValue(result);
+  expect(await redirectUrl(saveOnboarding({ error: null }, valid()))).toBe("/dashboard");
 });
 
 test("a failed save stays on the form with an error", async () => {

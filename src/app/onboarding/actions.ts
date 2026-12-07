@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { classroomConfig } from "@/lib/classroom/config";
 import { validateOnboarding } from "@/lib/profile/onboarding";
 import { completeOnboarding } from "@/lib/profile/save-onboarding";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -30,6 +31,7 @@ export async function saveOnboarding(_prev: OnboardingState, formData: FormData)
   const saved = await completeOnboarding(createSupabaseAdminClient(), userId, result.value, new Date());
   if (saved === "error") return { error: "Could not save your profile. Please try again." };
 
-  // "saved" and "already_onboarded" both continue to the optional Classroom step (it links on to the dashboard).
-  redirect("/settings/classroom?welcome=1");
+  // "saved" and "already_onboarded" both continue to the optional Classroom step (it links on to the dashboard),
+  // unless Classroom isn't set up for this app: then there is no step to take.
+  redirect(classroomConfig() ? "/settings/classroom?welcome=1" : "/dashboard");
 }
