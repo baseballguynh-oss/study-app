@@ -50,8 +50,8 @@ export interface ClassroomGateway {
   listActiveCourses(accessToken: string): Promise<GCourse[]>;
   /**
    * Coursework updated in the last 60 days, newest first; the first older item stops the listing. With
-   * `keepOlderDueFrom` (first sync), an older item is kept when its due date (UTC) is on or after that date's UTC
-   * date, otherwise skipped, and the listing goes on (still bounded by the per-course cap and page limit).
+   * `keepOlderDueFrom` (first sync), an older item is kept when its due date (UTC) is on or after the day before
+   * that date's UTC date, otherwise skipped, and the listing goes on (still bounded by the per-course cap and page limit).
    */
   listCourseWork(accessToken: string, courseId: string, opts?: ListCourseWorkOptions): Promise<GItem[]>;
   listAnnouncements(accessToken: string, courseId: string): Promise<GItem[]>;

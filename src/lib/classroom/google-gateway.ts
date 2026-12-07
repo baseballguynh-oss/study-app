@@ -71,12 +71,16 @@ function mapDue(w: Json): GItem["due"] {
 
 const DAY_MS = 86_400_000;
 
-/** Whether an item's due date (a UTC calendar date) is on or after `from`'s UTC date. No due is never. */
+/**
+ * Whether an item's due date (a UTC calendar date) is on or after the day before `from`'s UTC date. No due is never.
+ * The day of slack keeps an untimed due in a westward zone (its 23:59 local is the next UTC day); keeping a little
+ * too much is harmless because sync's assignment filter decides exactly.
+ */
 function dueOnOrAfter(due: GItem["due"], from: Date): boolean {
   if (!due) return false;
   const { year, month, day } = due.date;
   const dueDay = Date.UTC(year, month - 1, day);
-  return !Number.isNaN(dueDay) && dueDay >= Math.floor(from.getTime() / DAY_MS) * DAY_MS;
+  return !Number.isNaN(dueDay) && dueDay >= Math.floor(from.getTime() / DAY_MS) * DAY_MS - DAY_MS;
 }
 
 export function googleClassroomGateway(opts: GoogleGatewayOptions): ClassroomGateway {
