@@ -40,13 +40,20 @@ export class GoogleError extends Error {
   }
 }
 
+export type ListCourseWorkOptions = { keepOlderDueFrom?: Date };
+
 export interface ClassroomGateway {
   exchangeCode(code: string, codeVerifier: string): Promise<{ refreshToken: string | null; scopes: string[] }>;
   refreshAccessToken(refreshToken: string): Promise<string>;
   /** Best-effort, never throws. */
   revoke(refreshToken: string): Promise<void>;
   listActiveCourses(accessToken: string): Promise<GCourse[]>;
-  listCourseWork(accessToken: string, courseId: string): Promise<GItem[]>;
+  /**
+   * Coursework updated in the last 60 days, newest first; the first older item stops the listing. With
+   * `keepOlderDueFrom` (first sync), an older item is kept when its due date (UTC) is on or after that date's UTC
+   * date, otherwise skipped, and the listing goes on (still bounded by the per-course cap and page limit).
+   */
+  listCourseWork(accessToken: string, courseId: string, opts?: ListCourseWorkOptions): Promise<GItem[]>;
   listAnnouncements(accessToken: string, courseId: string): Promise<GItem[]>;
   listMySubmissions(accessToken: string, courseId: string): Promise<GSubmission[]>;
 }

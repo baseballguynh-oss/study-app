@@ -85,10 +85,14 @@ export async function syncUser(deps: SyncDeps, userId: string, timeZone: string,
       gCourses.map((c) => ({ id: c.id, name: cleanLine(c.name, COURSE_NAME_MAX) || "Untitled course" })),
     );
 
+    // First sync only: also bring in older coursework still due inside the assignment window (a long project posted
+    // months ago). Later syncs see it already, so they keep the cheaper stop-at-60-days listing.
+    const courseWorkOpts =
+      conn.lastSyncedAt === null ? { keepOlderDueFrom: new Date(now.getTime() - ASSIGNMENT_WINDOW_MS) } : undefined;
     const gItems: GItem[] = [];
     const submissions: GSubmission[] = [];
     for (const c of gCourses) {
-      gItems.push(...(await courseList(log, () => gateway.listCourseWork(accessToken, c.id))));
+      gItems.push(...(await courseList(log, () => gateway.listCourseWork(accessToken, c.id, courseWorkOpts))));
       gItems.push(...(await courseList(log, () => gateway.listAnnouncements(accessToken, c.id))));
       submissions.push(...(await courseList(log, () => gateway.listMySubmissions(accessToken, c.id))));
     }

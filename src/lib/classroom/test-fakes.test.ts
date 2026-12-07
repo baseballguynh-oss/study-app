@@ -20,6 +20,17 @@ describe("fakeClassroomGateway", () => {
       "listAnnouncements",
     ]);
   });
+
+  it("records listCourseWork options only when given", async () => {
+    const fake = fakeClassroomGateway();
+    const from = new Date("2026-11-21T12:00:00Z");
+    await fake.listCourseWork("t", "c1");
+    await fake.listCourseWork("t", "c1", { keepOlderDueFrom: from });
+    expect(fake.calls).toEqual([
+      { method: "listCourseWork", args: ["t", "c1"] },
+      { method: "listCourseWork", args: ["t", "c1", { keepOlderDueFrom: from }] },
+    ]);
+  });
 });
 
 describe("fakeClassroomRepo", () => {
