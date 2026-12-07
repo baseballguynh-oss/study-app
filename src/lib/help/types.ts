@@ -66,3 +66,19 @@ export class HelpRepoError extends Error {
     this.name = "HelpRepoError";
   }
 }
+
+export type HelpEvent =
+  | { type: "text"; text: string }
+  | { type: "end"; stopReason: string | null; inputTokens: number; outputTokens: number };
+
+export interface HelpModel {
+  stream(req: import("./model-input").ModelRequest, signal: AbortSignal): AsyncIterable<HelpEvent>;
+}
+
+/** A model failure reduced to a code; never carries model or student text. */
+export class HelpModelError extends Error {
+  constructor(public code: "RATE_LIMITED" | "OVERLOADED" | "API_ERROR" | "TIMEOUT") {
+    super(code);
+    this.name = "HelpModelError";
+  }
+}
