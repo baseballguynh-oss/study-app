@@ -1,5 +1,5 @@
 import type { AiCtx } from "@/lib/paywall/with-ai-gate";
-import { REFUSAL_REPLY, runReply } from "./reply";
+import { REFUSAL_REPLY, REPLY_DEADLINE_MS, runReply } from "./reply";
 import { fakeFileStore, fakeHelpModel, fakeHelpRepo, type FakeModelStep } from "./test-fakes";
 import { HelpModelError, type HelpThread } from "./types";
 
@@ -36,9 +36,9 @@ async function setup(steps?: FakeModelStep[], opts: { deleteAssignment?: boolean
 
 type Env = Awaited<ReturnType<typeof setup>>;
 
-async function run(env: Env, text = "What is a ribosome?", signal = new AbortController().signal) {
+async function run(env: Env, text = "What is a ribosome?", signal = new AbortController().signal, deadlineMs?: number) {
   const stream = runReply(
-    { repo: env.repo, model: env.model, files: env.files, log: env.log },
+    { repo: env.repo, model: env.model, files: env.files, log: env.log, deadlineMs },
     env.ctx,
     { thread: env.thread, text },
     signal,
@@ -259,4 +259,46 @@ test("a stream that stops without an end event is a failure", async () => {
   const lines = await run(env);
   expect(lines).toEqual([{ type: "error", code: "AI_UNAVAILABLE" }]);
   expect(env.ctx.refundUse).toHaveBeenCalledTimes(1);
+});
+
+test("the default deadline fits inside the route's 60 s limit", () => {
+  expect(REPLY_DEADLINE_MS).toBeLessThan(60_000);
+  expect(REPLY_DEADLINE_MS).toBeGreaterThanOrEqual(45_000);
+});
+
+test("deadline before any output: refunds, saves nothing, logs TIMEOUT", async () => {
+  const env = await setup([{ type: "hang" }]);
+  const save = vi.spyOn(env.repo, "saveExchange");
+  const lines = await run(env, "Hi", undefined, 20);
+  expect(lines).toEqual([{ type: "error", code: "AI_UNAVAILABLE" }]);
+  expect(env.ctx.refundUse).toHaveBeenCalledTimes(1);
+  expect(save).not.toHaveBeenCalled();
+  expect(env.log).toHaveBeenCalledWith("HELP_MODEL_TIMEOUT");
+});
+
+test("deadline after some output: saves the partial reply, keeps the use, logs TIMEOUT", async () => {
+  const env = await setup([{ type: "text", text: "Step 1" }, { type: "hang" }]);
+  const lines = await run(env, "Hi", undefined, 20);
+  expect(lines).toEqual([
+    { type: "text", text: "Step 1" },
+    { type: "error", code: "AI_UNAVAILABLE" },
+  ]);
+  const messages = await env.repo.listMessages(U, env.thread.id);
+  expect(messages.map((m) => [m.content, m.incomplete])).toEqual([
+    ["Hi", false],
+    ["Step 1", true],
+  ]);
+  expect(env.ctx.refundUse).not.toHaveBeenCalled();
+  expect(env.ctx.recordUsage).toHaveBeenCalledWith(0, 0);
+  expect(env.log).toHaveBeenCalledWith("HELP_MODEL_TIMEOUT");
+});
+
+test("a client abort while the model hangs is not logged as a timeout", async () => {
+  const ac = new AbortController();
+  const env = await setup([{ type: "hang" }]);
+  setTimeout(() => ac.abort(), 5);
+  const lines = await run(env, "Hi", ac.signal, 10_000);
+  expect(lines).toEqual([{ type: "error", code: "AI_UNAVAILABLE" }]);
+  expect(env.ctx.refundUse).toHaveBeenCalledTimes(1);
+  expect(env.log).not.toHaveBeenCalled();
 });

@@ -181,7 +181,11 @@ export function fakeHelpRepo(): FakeHelpRepo {
 }
 
 /** One scripted model step: an event to yield, an error to throw, or a side effect (e.g. aborting the request). */
-export type FakeModelStep = HelpEvent | { type: "throw"; error: unknown } | { type: "call"; fn: () => void };
+export type FakeModelStep =
+  | HelpEvent
+  | { type: "throw"; error: unknown }
+  | { type: "call"; fn: () => void }
+  | { type: "hang" }; // waits until the signal aborts
 
 export type FakeHelpModel = HelpModel & { calls: number; requests: ModelRequest[] };
 
@@ -203,6 +207,13 @@ export function fakeHelpModel(steps?: FakeModelStep[]): FakeHelpModel {
       for (const step of script) {
         if (signal.aborted) throw new HelpModelError("API_ERROR");
         if (step.type === "throw") throw step.error;
+        if (step.type === "hang") {
+          await new Promise<void>((resolve) => {
+            if (signal.aborted) resolve();
+            else signal.addEventListener("abort", () => resolve(), { once: true });
+          });
+          throw new HelpModelError("API_ERROR");
+        }
         if (step.type === "call") step.fn();
         else yield step;
       }

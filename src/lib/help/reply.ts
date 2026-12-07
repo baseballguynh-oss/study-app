@@ -13,7 +13,21 @@ import {
 
 export const REFUSAL_REPLY = "I can't help with that one. Let's get back to your schoolwork.";
 
-export type ReplyDeps = { repo: HelpRepo; model: HelpModel; files: HelpFileStore; log: (code: string) => void };
+export type ReplyDeps = {
+  repo: HelpRepo;
+  model: HelpModel;
+  files: HelpFileStore;
+  log: (code: string) => void;
+  /** Total time a reply may take, from the call to runReply; defaults to REPLY_DEADLINE_MS. */
+  deadlineMs?: number;
+};
+
+/**
+ * The SDK timeout only covers the wait for response headers, not the streamed body. This bounds the whole reply
+ * (file loading included) inside the route's 60 s maxDuration, so the exchange is still settled before the platform
+ * kills the function.
+ */
+export const REPLY_DEADLINE_MS = 50_000;
 
 export type ReplyLine =
   | { type: "text"; text: string }
@@ -50,6 +64,17 @@ export function runReply(
   const { thread, text } = input;
   const encoder = new TextEncoder();
 
+  // The model sees one signal: the client's abort or the deadline, whichever comes first.
+  const stop = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = !signal.aborted;
+    stop.abort();
+  }, deps.deadlineMs ?? REPLY_DEADLINE_MS);
+  const onClientAbort = () => stop.abort();
+  if (signal.aborted) stop.abort();
+  else signal.addEventListener("abort", onClientAbort, { once: true });
+
   return new ReadableStream<Uint8Array>({
     async start(controller) {
       const send = (line: ReplyLine) => {
@@ -66,6 +91,8 @@ export function runReply(
         log(`HELP_REPLY_FAILED:${codeOf(err)}`);
         send({ type: "error", code: "AI_UNAVAILABLE" });
       } finally {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", onClientAbort);
         try {
           controller.close();
         } catch {
@@ -125,7 +152,7 @@ export function runReply(
     let end: End | undefined;
     let failure: unknown;
     try {
-      for await (const event of model.stream(request, signal)) {
+      for await (const event of model.stream(request, stop.signal)) {
         if (event.type === "text") {
           streamed += event.text;
           send(event);
@@ -138,9 +165,10 @@ export function runReply(
     }
 
     if (!end) {
-      // A client disconnect surfaces from the SDK as an API error; it is not a model failure.
-      const aborted = signal.aborted;
-      const modelCode = failure instanceof HelpModelError ? failure.code : undefined;
+      // A client disconnect surfaces from the SDK as an API error; it is not a model failure. The deadline firing
+      // surfaces the same way, but it is a TIMEOUT and is logged.
+      const aborted = signal.aborted && !timedOut;
+      const modelCode = timedOut ? "TIMEOUT" : failure instanceof HelpModelError ? failure.code : undefined;
       if (!aborted) log(modelCode ? `HELP_MODEL_${modelCode}` : failure ? `HELP_MODEL_FAILED:${codeOf(failure)}` : "HELP_MODEL_NO_END");
       const code = !aborted && (modelCode === "RATE_LIMITED" || modelCode === "OVERLOADED") ? "AI_BUSY" : "AI_UNAVAILABLE";
       if (streamed === "") {
