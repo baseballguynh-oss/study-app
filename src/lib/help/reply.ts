@@ -122,30 +122,46 @@ export function runReply(
     }
   }
 
+  /** Settles with `work`, or rejects as soon as the stop signal fires (deadline or client abort), whichever is first. */
+  function untilStopped<T>(work: Promise<T>): Promise<T> {
+    if (stop.signal.aborted) return Promise.reject(new Error("stopped"));
+    return new Promise<T>((resolve, reject) => {
+      const onStop = () => reject(new Error("stopped"));
+      stop.signal.addEventListener("abort", onStop, { once: true });
+      work.then(resolve, reject).finally(() => stop.signal.removeEventListener("abort", onStop));
+    });
+  }
+
+  async function load() {
+    const [history, context, attachments] = await Promise.all([
+      repo.listMessages(ctx.userId, thread.id),
+      repo.assignmentContext(ctx.userId, thread.id),
+      repo.listAttachments(ctx.userId, thread.id),
+    ]);
+    const blocks: FileBlock[] = await Promise.all(
+      attachments.map(async (a) => ({
+        attachmentId: a.id,
+        mediaType: a.mediaType,
+        base64: Buffer.from(await files.get(a.storagePath)).toString("base64"),
+      })),
+    );
+    return buildModelRequest({
+      mode: thread.mode,
+      context: contextText(context, thread.title),
+      history,
+      newText: text,
+      files: blocks,
+    });
+  }
+
   async function exchange(send: (line: ReplyLine) => void): Promise<ReplyLine> {
     let request;
     try {
-      const [history, context, attachments] = await Promise.all([
-        repo.listMessages(ctx.userId, thread.id),
-        repo.assignmentContext(ctx.userId, thread.id),
-        repo.listAttachments(ctx.userId, thread.id),
-      ]);
-      const blocks: FileBlock[] = await Promise.all(
-        attachments.map(async (a) => ({
-          attachmentId: a.id,
-          mediaType: a.mediaType,
-          base64: Buffer.from(await files.get(a.storagePath)).toString("base64"),
-        })),
-      );
-      request = buildModelRequest({
-        mode: thread.mode,
-        context: contextText(context, thread.title),
-        history,
-        newText: text,
-        files: blocks,
-      });
+      // A hanging Storage or database call must not outlive the deadline with the use still spent.
+      request = await untilStopped(load());
     } catch (err) {
-      log(withCode("HELP_LOAD_FAILED", err));
+      if (!stop.signal.aborted) log(withCode("HELP_LOAD_FAILED", err));
+      else if (timedOut) log("HELP_LOAD_TIMEOUT");
       await ctx.refundUse();
       return { type: "error", code: "AI_UNAVAILABLE" };
     }

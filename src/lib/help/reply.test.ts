@@ -326,3 +326,37 @@ test("a client abort while the model hangs is not logged as a timeout", async ()
   expect(env.ctx.refundUse).toHaveBeenCalledTimes(1);
   expect(env.log).not.toHaveBeenCalled();
 });
+
+async function hangingFileSetup() {
+  const env = await setup();
+  await env.repo.addAttachment(U, env.thread.id, {
+    id: "00000000-0000-4000-a000-000000000001",
+    mediaType: "image/png",
+    storagePath: `${U}/${env.thread.id}/slow`,
+    sizeBytes: 4,
+  });
+  env.files.get = () => new Promise<Uint8Array>(() => {});
+  return env;
+}
+
+test("deadline while loading files: refunds, saves nothing, logs a load timeout", async () => {
+  const env = await hangingFileSetup();
+  const save = vi.spyOn(env.repo, "saveExchange");
+  const lines = await run(env, "Hi", undefined, 20);
+  expect(lines).toEqual([{ type: "error", code: "AI_UNAVAILABLE" }]);
+  expect(env.model.calls).toBe(0);
+  expect(env.ctx.refundUse).toHaveBeenCalledTimes(1);
+  expect(save).not.toHaveBeenCalled();
+  expect(env.log.mock.calls).toEqual([["HELP_LOAD_TIMEOUT"]]);
+});
+
+test("a client abort while loading files refunds without logging", async () => {
+  const env = await hangingFileSetup();
+  const ac = new AbortController();
+  setTimeout(() => ac.abort(), 5);
+  const lines = await run(env, "Hi", ac.signal, 10_000);
+  expect(lines).toEqual([{ type: "error", code: "AI_UNAVAILABLE" }]);
+  expect(env.model.calls).toBe(0);
+  expect(env.ctx.refundUse).toHaveBeenCalledTimes(1);
+  expect(env.log).not.toHaveBeenCalled();
+});
