@@ -31,7 +31,8 @@ export const REPLY_DEADLINE_MS = 50_000;
 
 export type ReplyLine =
   | { type: "text"; text: string }
-  | { type: "done"; messageId: string; remaining: number | null }
+  /** `text` is set only when the saved reply differs from what was streamed (a refusal after some text): show it instead. */
+  | { type: "done"; messageId: string; remaining: number | null; text?: string }
   | { type: "error"; code: "AI_UNAVAILABLE" | "AI_BUSY" };
 
 type End = Extract<HelpEvent, { type: "end" }>;
@@ -181,13 +182,18 @@ export function runReply(
     }
 
     let reply = streamed;
+    let shown = streamed;
     if (end.stopReason === "refusal") {
-      if (streamed === "") send({ type: "text", text: REFUSAL_REPLY });
+      if (streamed === "") {
+        send({ type: "text", text: REFUSAL_REPLY });
+        shown = REFUSAL_REPLY;
+      }
       reply = REFUSAL_REPLY;
     }
     const messageId = await save(reply, false);
     await recordUsage(end);
     if (!messageId) return { type: "error", code: "AI_UNAVAILABLE" };
-    return { type: "done", messageId, remaining: ctx.gate.remaining };
+    const done: ReplyLine = { type: "done", messageId, remaining: ctx.gate.remaining };
+    return reply === shown ? done : { ...done, text: reply };
   }
 }

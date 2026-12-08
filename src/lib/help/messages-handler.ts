@@ -3,10 +3,9 @@ import { BadRequestError } from "@/lib/paywall/types";
 import { withAiGate, type AiCtx, type AiGateDeps } from "@/lib/paywall/with-ai-gate";
 import { runReply, withCode } from "./reply";
 import type { HelpFileStore, HelpModel, HelpRepo } from "./types";
+import { FILE_ONLY_TEXT } from "./uploads";
 
 export const MAX_MESSAGE_CHARS = 8000;
-/** Sent in place of an empty message when the student has just attached a file. */
-export const FILE_ONLY_TEXT = "Here is my assignment.";
 
 export type MessagesRoute = { params: Promise<{ threadId: string }> };
 

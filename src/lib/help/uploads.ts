@@ -2,6 +2,8 @@ import type { UploadMediaType } from "./types";
 
 export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 export const MAX_FILES_PER_THREAD = 3;
+/** Sent in place of an empty message when the student has just attached a file. Client-safe, so the chat can show it. */
+export const FILE_ONLY_TEXT = "Here is my assignment.";
 
 const startsWith = (b: Uint8Array, sig: number[], at = 0) => b.length >= at + sig.length && sig.every((v, i) => b[at + i] === v);
 const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));

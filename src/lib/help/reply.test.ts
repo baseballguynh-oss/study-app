@@ -140,7 +140,18 @@ test("refusal after streamed text saves the fixed copy without repeating it", as
   const messages = await env.repo.listMessages(U, env.thread.id);
   expect(messages[1].content).toBe(REFUSAL_REPLY);
   expect(lines.filter((l) => l.type === "text")).toEqual([{ type: "text", text: "Sure, here" }]);
-  expect(terminal(lines)).toEqual([{ type: "done", messageId: messages[1].id, remaining: 2 }]);
+  expect(terminal(lines)).toEqual([{ type: "done", messageId: messages[1].id, remaining: 2, text: REFUSAL_REPLY }]);
+});
+
+test("done carries the saved text only when it differs from what was streamed", async () => {
+  const refused = await setup([{ type: "text", text: "Sure, here" }, end(50, 3, "refusal")]);
+  expect(terminal(await run(refused)).at(-1)).toMatchObject({ type: "done", text: REFUSAL_REPLY });
+
+  const refusedBeforeText = await setup([end(50, 0, "refusal")]);
+  expect(terminal(await run(refusedBeforeText)).at(-1)).not.toHaveProperty("text");
+
+  const normal = await setup([{ type: "text", text: "Hi" }, end()]);
+  expect(terminal(await run(normal)).at(-1)).not.toHaveProperty("text");
 });
 
 test("records usage with the end event's tokens", async () => {
