@@ -557,7 +557,7 @@ src/components/paywall/upgrade-modal.tsx, src/lib/paywall/client.tsx   SESSION_L
     - PDFs and images already ≤ 4 MB with a long edge ≤ 2000 px are returned unchanged.
     - Otherwise it redraws on a canvas to a long edge of 2000 px as `image/jpeg`, at quality 0.85, stepping down by 0.1 until ≤ 4 MB.
     - Inject `createImageBitmap` and the canvas factory for tests.
-  - The page loads the thread (unknown → `notFound()`), the messages, the attachments count, `helpConfig() !== null`, and `needsFile`: true only for an assignment thread whose context is null, or has a body of `""` and no materials. Tutor threads never need a file. It renders `<ChatThread …>` inside `<Suspense>`.
+  - The page loads the thread (unknown → `notFound()`), the messages, the attachments count, `helpConfig() !== null`, and `needsFile`: true only for an assignment thread whose context is null, or whose body is empty or whitespace-only (whether or not it has materials, which the model cannot open). `ChatThread` shows the prompt only while there are no messages and nothing uploaded. Tutor threads never need a file. It renders `<ChatThread …>` inside `<Suspense>`.
   - **`ChatThread` props:** `{ threadId, mode, title, initialMessages, attachmentCount, needsFile: boolean, aiReady: boolean }`.
     - **Ask for the file** (when `needsFile && initialMessages.length === 0 && attachmentCount === 0`): the panel reads "I can't open this assignment's files. Upload a PDF or a photo of it, or paste the questions below." There is an "Upload a file" button (`accept="application/pdf,image/png,image/jpeg,image/webp,image/gif"`), and the composer stays enabled for pasting.
     - **Mode hint** above the composer:

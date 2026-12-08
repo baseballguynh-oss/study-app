@@ -19,8 +19,11 @@ export default function HelpThreadPage({ params }: { params: Params }) {
   );
 }
 
-/** The assignment's own text is missing: no context at all, or an empty body with no materials. */
-const contentMissing = (ctx: AssignmentContext | null) => ctx === null || (ctx.body.trim() === "" && ctx.materials.length === 0);
+/**
+ * The assignment's own text is missing: no context at all, or an empty body. Classroom materials do not count: the
+ * model cannot open them, so the student is asked for a file either way.
+ */
+const contentMissing = (ctx: AssignmentContext | null) => ctx === null || ctx.body.trim() === "";
 
 async function HelpThread({ params }: { params: Params }) {
   const userId = await requireStudent();

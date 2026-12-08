@@ -73,9 +73,16 @@ test("needsFile: an assignment with no body and no materials", async () => {
   expect(seen).toMatchObject({ needsFile: true, aiReady: true });
 });
 
-test("needsFile false when the assignment has materials", async () => {
-  const a = repo.addAssignment(U, { title: "Worksheet", materials: [{ title: "Sheet.pdf", link: null }] });
+test("needsFile: an empty body with Classroom materials (which the model cannot open)", async () => {
+  const a = repo.addAssignment(U, { title: "Worksheet", body: "  \n", materials: [{ title: "Sheet.pdf", link: null }] });
   const t = (await repo.openAssignmentThread(U, a, "guide"))!;
+  await renderPage(t.id);
+  expect(seen?.needsFile).toBe(true);
+});
+
+test("needsFile false when the assignment has a body, with or without materials", async () => {
+  const a = repo.addAssignment(U, { title: "Worksheet", body: "Do 1-10.", materials: [{ title: "Sheet.pdf", link: null }] });
+  const t = (await repo.openAssignmentThread(U, a, "answer"))!;
   await renderPage(t.id);
   expect(seen?.needsFile).toBe(false);
 });
