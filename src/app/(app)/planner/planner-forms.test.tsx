@@ -2,6 +2,8 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import type { FormAction } from "@/lib/actions/form-state";
+vi.mock("@/app/(app)/help/actions", () => ({ openAssignmentHelp: vi.fn() }));
+
 import { AddAssignmentForm, AddTestForm, AssignmentRow, TestRow } from "./planner-forms";
 
 const bounds = { min: "2026-12-04", max: "2027-12-04" };
@@ -212,4 +214,31 @@ test("a detected test row offers Dismiss in place of Delete", async () => {
   await waitFor(() => expect(action).toHaveBeenCalledTimes(1));
   expect(action.mock.calls[0][1].get("testId")).toBe("t7");
   expect(screen.getByRole("button", { name: "Dismiss test: Unit 3 test" })).toHaveTextContent("Dismiss");
+});
+
+const helpRow = (completed: boolean) => (
+  <ul>
+    <AssignmentRow
+      assignment={{ id: "a1", title: "Essay", courseLabel: null, completed }}
+      dueDate="2026-12-05"
+      dueTime="23:59"
+      whenText="Tomorrow at 11:59 PM"
+      toggleAction={ok}
+      editAction={ok}
+      deleteAction={ok}
+    />
+  </ul>
+);
+
+test("an incomplete assignment row has both labelled help buttons", () => {
+  render(helpRow(false));
+  expect(screen.getByText("Need help with this?")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Guide me: Essay" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Answer it: Essay" })).toBeInTheDocument();
+});
+
+test("a completed assignment row has no help buttons", () => {
+  render(helpRow(true));
+  expect(screen.queryByText("Need help with this?")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Guide me|Answer it/ })).not.toBeInTheDocument();
 });
