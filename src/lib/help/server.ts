@@ -32,3 +32,14 @@ export function helpServerDeps(): Promise<HelpServerDeps> {
   });
   return cached;
 }
+
+let repoCached: HelpRepo | undefined;
+
+/**
+ * Just the repo as the service role: for opening threads and listing history, which never call the AI. Unlike
+ * helpServerDeps it needs no ANTHROPIC_API_KEY. Built once per module.
+ */
+export function helpRepo(): HelpRepo {
+  repoCached ??= supabaseHelpRepo(createSupabaseAdminClient());
+  return repoCached;
+}

@@ -13,6 +13,7 @@ test("nav links to each section and offers sign out", () => {
     "Tests & assignments": "/planner",
     Classroom: "/settings/classroom",
     Billing: "/settings/billing",
+    Help: "/help",
   };
   for (const [name, href] of Object.entries(hrefs)) {
     expect(screen.getByRole("link", { name })).toHaveAttribute("href", href);
@@ -20,13 +21,19 @@ test("nav links to each section and offers sign out", () => {
   expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
 });
 
-test("nav order: Dashboard, Decks, Tests & assignments, Classroom, Billing", () => {
+test("nav order: Dashboard, Decks, Tests & assignments, Help, Classroom, Billing", () => {
   render(<Nav />);
   expect(screen.getAllByRole("link").map((l) => l.textContent)).toEqual([
     "Dashboard",
     "Decks",
     "Tests & assignments",
+    "Help",
     "Classroom",
     "Billing",
   ]);
+});
+
+test("has Help", () => {
+  render(<Nav />);
+  expect(screen.getByRole("link", { name: "Help" })).toHaveAttribute("href", "/help");
 });

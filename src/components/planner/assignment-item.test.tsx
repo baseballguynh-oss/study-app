@@ -1,6 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import type { Assignment } from "@/lib/planner/types";
+vi.mock("@/app/(app)/help/actions", () => ({ openAssignmentHelp: vi.fn() }));
+
 import { AssignmentItem } from "./assignment-item";
 
 const a: Assignment = {
@@ -52,4 +54,18 @@ test("a manual assignment has no badge and no link", () => {
   render(<ul><AssignmentItem assignment={a} timeZone="UTC" when="time" today="2026-12-04" toggleAction={toggle} /></ul>);
   expect(screen.queryByText("From Classroom")).not.toBeInTheDocument();
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
+});
+
+test("an incomplete assignment offers help buttons; a completed one does not", () => {
+  const { unmount } = render(<ul><AssignmentItem assignment={a} timeZone="UTC" when="time" today="2026-12-04" toggleAction={toggle} /></ul>);
+  expect(screen.getByRole("button", { name: "Guide me: Essay" })).toBeInTheDocument();
+  unmount();
+  render(<ul><AssignmentItem assignment={{ ...a, completedAt: "2026-12-04T10:00:00.000Z" }} timeZone="UTC" when="time" today="2026-12-04" toggleAction={toggle} /></ul>);
+  expect(screen.queryByText("Need help with this?")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Guide me|Answer it/ })).not.toBeInTheDocument();
+});
+
+test("completed assignments have no help buttons", () => {
+  render(<ul><AssignmentItem assignment={{ ...a, completedAt: "2026-12-04T10:00:00.000Z" }} timeZone="UTC" when="time" today="2026-12-04" toggleAction={toggle} /></ul>);
+  expect(screen.queryByRole("button", { name: /Guide me/ })).not.toBeInTheDocument();
 });
