@@ -111,6 +111,50 @@ test("refund_help_use returns the use and drops the grant", async () => {
   expect(await used()).toEqual([0]);
 });
 
+const refund = async (t: string) =>
+  (await db.query("select refund_help_use($1,$2) r", [u, t])).rows[0].r as boolean;
+const saveExchange = (t: string) => db.query("select * from save_help_exchange($1,$2,'Q','A',false)", [u, t]);
+const grants = async (t: string) =>
+  (await db.query("select local_date from help_use_grants where user_id=$1 and thread_id=$2", [u, t])).rows.length;
+
+test("a save after a concurrent request's refund restores the grant and the use", async () => {
+  const t = await thread();
+  expect(await call(u, t, new Date().toISOString())).toMatchObject({ charged: true }); // A
+  expect(await call(u, t, new Date().toISOString())).toMatchObject({ charged: false }); // B relies on A's grant
+  expect(await refund(t)).toBe(true); // A fails before any text
+  expect(await used()).toEqual([0]);
+  await saveExchange(t); // B finishes
+  expect(await grants(t)).toBe(1);
+  expect(await used()).toEqual([1]);
+});
+
+test("a refund after a concurrent request saved on the thread keeps the use", async () => {
+  const t = await thread();
+  await call(u, t, new Date().toISOString()); // A charged
+  await call(u, t, new Date().toISOString()); // B re-uses
+  await saveExchange(t); // B finishes first
+  expect(await refund(t)).toBe(false); // A fails later
+  expect(await grants(t)).toBe(1);
+  expect(await used()).toEqual([1]);
+});
+
+test("saving an exchange on a granted thread does not charge again", async () => {
+  const t = await thread();
+  await call(u, t, new Date().toISOString());
+  await saveExchange(t);
+  await saveExchange(t);
+  expect(await used()).toEqual([1]);
+  expect(await grants(t)).toBe(1);
+});
+
+test("saving an exchange never charges a premium student", async () => {
+  await db.query("insert into subscriptions(user_id,status) values ($1,'active')", [u]);
+  const t = await thread();
+  await saveExchange(t);
+  expect(await used()).toEqual([]);
+  expect(await grants(t)).toBe(0);
+});
+
 test("help_session_messages counts only today's user messages", async () => {
   const t = await thread();
   // 2026-12-07 23:59 PST = 12-08 07:59Z; 2026-12-08 00:01 PST = 08:01Z
