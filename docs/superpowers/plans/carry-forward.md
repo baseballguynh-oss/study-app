@@ -137,3 +137,19 @@ Found in the Plan 2 reviews and deliberately left. Fix the first group before AI
 - `candidatePrompt` "an" uses the first letter, not the sound ("an Unit test").
 - A candidate edit date with `min=today` blocks Save for a candidate dated yesterday (only reachable when a page is left open past midnight).
 - `src/lib/billing/supabase-repo.ts` keeps its own `check()` (no Postgres code on the error); fold it into `src/lib/supabase/errors.ts` when billing is next touched.
+
+## From Plan 4 (left for later; triaged as acceptable by the final review)
+
+- Whitespace-only model text: the server forwards blank text lines, and the client treats them as a saved partial. Use `streamed.trim()` on both sides.
+- `ReadableStream` has no `cancel()`. It relies on `req.signal` for client disconnects.
+- The 3-files-per-thread cap is read-then-insert. A concurrent upload could exceed it.
+- Uploads have no per-user cap, and "New tutor chat" creates a thread on every click. Storage objects are not removed when threads cascade-delete; account deletion must remove `${userId}/`.
+- Premium requests aborted before any text don't count toward the 200-message fair-use cap.
+- Classroom material titles go into the prompt outside the `<assignment>` data tags.
+- `pendingFiles` is lost on reload, so an empty send stays disabled until the student types.
+- `aria-live` on the whole message list churns while a reply streams. Consider `aria-busy`.
+- Answer-mode `max_tokens` is 4000, chosen without a timed live call. Time a long answer once real keys exist.
+- Test tidy-ups:
+  - the `replayingClient` copy in two db tests (extract it to `test/db/`);
+  - formatting churn in the paywall files;
+  - weak or duplicate assertions noted in reviews.
