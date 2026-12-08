@@ -52,7 +52,7 @@ export function buildModelRequest(input: {
   return {
     system: systemPrompt(input.mode),
     messages,
-    maxTokens: answer ? 8000 : 2000,
+    maxTokens: answer ? 4000 : 2000,
     effort: answer ? "medium" : "low",
   };
 }

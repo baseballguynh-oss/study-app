@@ -62,7 +62,7 @@ test("pdf -> document block, png -> image block", () => {
 });
 test("answer vs guide token and effort settings", () => {
   const a = buildModelRequest({ ...base, mode: "answer", history: [] });
-  expect([a.maxTokens, a.effort]).toEqual([8000, "medium"]);
+  expect([a.maxTokens, a.effort]).toEqual([4000, "medium"]);
   for (const mode of ["guide", "tutor"] as const) {
     const g = buildModelRequest({ ...base, mode, history: [] });
     expect([g.maxTokens, g.effort]).toEqual([2000, "low"]);

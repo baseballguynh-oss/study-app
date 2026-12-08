@@ -9,6 +9,9 @@ test("answer requires shown work", () => {
   const p = systemPrompt("answer");
   expect(p).toMatch(/step by step/i);
   expect(p).toContain("Check your understanding");
+  expect(p).toMatch(/keep the complete answer focused/i);
+  expect(p).toMatch(/do not pad/i);
+  expect(systemPrompt("guide")).not.toMatch(/keep the complete answer focused/i);
 });
 test("every mode carries the safety and tone rules", () => {
   for (const mode of ["guide", "answer", "tutor"] as const) {
