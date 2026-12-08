@@ -28,19 +28,25 @@ export function buildModelRequest(input: {
   newText: string;
   files: FileBlock[];
 }): ModelRequest {
-  let window = input.history.slice(-HISTORY_WINDOW);
-  while (window.length > 0 && window[0].role !== "user") window = window.slice(1);
+  // Blank messages are skipped; neighbours left with the same role are merged, so roles still alternate and the
+  // conversation starts with the student.
+  const turns: { role: "user" | "assistant"; text: string }[] = [];
+  const add = (role: "user" | "assistant", text: string) => {
+    const last = turns.at(-1);
+    if (last?.role === role) last.text = `${last.text}\n\n${text}`;
+    else if (turns.length > 0 || role === "user") turns.push({ role, text });
+  };
+  for (const m of input.history.slice(-HISTORY_WINDOW)) {
+    if (m.content.trim() !== "") add(m.role, m.content);
+  }
+  add("user", input.newText);
 
   const lead: Block[] = [{ type: "text", text: input.context }, ...input.files.map(fileBlock)];
   lead[lead.length - 1] = { ...lead[lead.length - 1], cache_control: { type: "ephemeral" } } as Block;
 
-  const messages: Anthropic.MessageParam[] = window.map((m) => ({ role: m.role, content: m.content }));
-  if (messages.length > 0) {
-    messages[0] = { role: "user", content: [...lead, { type: "text", text: window[0].content }] };
-    messages.push({ role: "user", content: input.newText });
-  } else {
-    messages.push({ role: "user", content: [...lead, { type: "text", text: input.newText }] });
-  }
+  const messages: Anthropic.MessageParam[] = turns.map((t, i) =>
+    i === 0 ? { role: "user", content: [...lead, { type: "text", text: t.text }] } : { role: t.role, content: t.text },
+  );
 
   const answer = input.mode === "answer";
   return {

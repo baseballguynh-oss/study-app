@@ -35,8 +35,10 @@ test("window keeps the last 30 and never starts with assistant", () => {
   expect(r.messages).toHaveLength(31);
   const odd = Array.from({ length: 31 }, (_, i) => msg(i, i % 2 === 0 ? "user" : "assistant"));
   const r2 = buildModelRequest({ ...base, history: odd });
-  // last 30 of 31 starts at index 1 (assistant) -> dropped
-  expect(r2.messages).toHaveLength(30);
+  // last 30 of 31 starts at index 1 (assistant) -> dropped; the history ends with a user turn (index 30), which
+  // newText is merged into so roles alternate
+  expect(r2.messages).toHaveLength(29);
+  expect(r2.messages.at(-1)).toEqual({ role: "user", content: "m30\n\nNEW" });
   expect(r2.messages[0].role).toBe("user");
 });
 test("incomplete assistant messages are sent as saved", () => {
@@ -65,4 +67,28 @@ test("answer vs guide token and effort settings", () => {
     const g = buildModelRequest({ ...base, mode, history: [] });
     expect([g.maxTokens, g.effort]).toEqual([2000, "low"]);
   }
+});
+test("blank history messages are skipped and same-role neighbours are merged", () => {
+  const h = [
+    msg(1, "user", "Q1"),
+    msg(2, "assistant", "  \n"),
+    msg(3, "user", "Q2"),
+    msg(4, "assistant", "A2"),
+    msg(5, "user", "Q3"),
+    msg(6, "assistant", ""),
+  ];
+  const r = buildModelRequest({ ...base, history: h });
+  expect(r.messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+  const first = r.messages[0].content as { type: string; text?: string }[];
+  expect(first.map((b) => b.text)).toEqual(["CTX", "Q1\n\nQ2"]);
+  expect(r.messages[1]).toEqual({ role: "assistant", content: "A2" });
+  expect(r.messages[2]).toEqual({ role: "user", content: "Q3\n\nNEW" });
+});
+test("a blank first user message leaves the next real turn first", () => {
+  const h = [msg(1, "user", " "), msg(2, "assistant", "A1"), msg(3, "user", "Q2"), msg(4, "assistant", "A2")];
+  const r = buildModelRequest({ ...base, history: h });
+  expect(r.messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+  const first = r.messages[0].content as { type: string; text?: string }[];
+  expect(first.map((b) => b.text)).toEqual(["CTX", "Q2"]);
+  expect(r.messages[2]).toEqual({ role: "user", content: "NEW" });
 });

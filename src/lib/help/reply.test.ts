@@ -154,6 +154,19 @@ test("done carries the saved text only when it differs from what was streamed", 
   expect(terminal(await run(normal)).at(-1)).not.toHaveProperty("text");
 });
 
+test.each([[[] as FakeModelStep[]], [[{ type: "text", text: " \n " }] as FakeModelStep[]]])(
+  "a complete reply with no text refunds, saves nothing and logs a code (%#)",
+  async (texts) => {
+    const env = await setup([...texts, end(40, 1)]);
+    const save = vi.spyOn(env.repo, "saveExchange");
+    const lines = await run(env);
+    expect(terminal(lines)).toEqual([{ type: "error", code: "AI_UNAVAILABLE" }]);
+    expect(env.ctx.refundUse).toHaveBeenCalledTimes(1);
+    expect(save).not.toHaveBeenCalled();
+    expect(env.log).toHaveBeenCalledWith("HELP_MODEL_EMPTY");
+  },
+);
+
 test("records usage with the end event's tokens", async () => {
   const env = await setup([{ type: "text", text: "ok" }, end(1200, 340)]);
   await run(env);

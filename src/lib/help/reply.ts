@@ -51,7 +51,8 @@ export const withCode = (prefix: string, err: unknown): string => {
 
 /**
  * Streams one help exchange as NDJSON: any number of `text` lines, then exactly one `done` or `error` line.
- * - Nothing produced (model failure, client abort, setup failure): the use is refunded and nothing is saved.
+ * - Nothing produced (model failure, client abort, setup failure, a finished reply with no text): the use is refunded
+ *   and nothing is saved.
  * - Some text, then a failure or abort: the partial reply is saved as incomplete and the use stays spent.
  * Logs carry codes only.
  */
@@ -179,6 +180,13 @@ export function runReply(
         await recordUsage(undefined);
       }
       return { type: "error", code };
+    }
+
+    if (end.stopReason !== "refusal" && streamed.trim() === "") {
+      // A finished reply with nothing in it is not help: give the use back and keep it out of the history.
+      log("HELP_MODEL_EMPTY");
+      await ctx.refundUse();
+      return { type: "error", code: "AI_UNAVAILABLE" };
     }
 
     let reply = streamed;
