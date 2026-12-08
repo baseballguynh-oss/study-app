@@ -127,6 +127,48 @@ test("help_session_messages counts only today's user messages", async () => {
   expect(await call(u, t, "2026-12-08T08:01:00Z")).toMatchObject({ charged: true });
 });
 
+test("help_session_messages is correct on a long thread and resolves the zone once per call", async () => {
+  const t = await thread();
+  // 2026-12-07 PST runs 08:00Z on 12-07 to 08:00Z on 12-08. 150 user + 150 assistant messages on 12-07 local,
+  // 40 user messages on 12-06 local and 30 on 12-08 local.
+  await db.query(
+    `insert into chat_messages (thread_id, user_id, role, content, created_at)
+     select $1, $2, case when i % 2 = 0 then 'user' else 'assistant' end, 'x',
+            timestamptz '2026-12-07T08:00:00Z' + (i * interval '4 minutes')
+     from generate_series(0, 299) i`,
+    [t, u],
+  );
+  await db.query(
+    `insert into chat_messages (thread_id, user_id, role, content, created_at)
+     select $1, $2, 'user', 'x', timestamptz '2026-12-07T07:59:59Z' - (i * interval '1 minute')
+     from generate_series(0, 39) i`,
+    [t, u],
+  );
+  await db.query(
+    `insert into chat_messages (thread_id, user_id, role, content, created_at)
+     select $1, $2, 'user', 'x', timestamptz '2026-12-08T08:00:00Z' + (i * interval '1 minute')
+     from generate_series(0, 29) i`,
+    [t, u],
+  );
+  const count = async (now: string) =>
+    (await db.query("select help_session_messages($1,$2,$3) n", [u, t, now])).rows[0].n;
+  expect(await count("2026-12-07T20:00:00Z")).toBe(150);
+  expect(await count("2026-12-07T07:00:00Z")).toBe(40);
+  expect(await count("2026-12-08T09:00:00Z")).toBe(30);
+
+  await db.query("begin");
+  try {
+    await db.query("set local track_functions = 'all'");
+    expect(await count("2026-12-07T20:00:00Z")).toBe(150);
+    const { rows } = await db.query(
+      "select coalesce(sum(calls), 0)::int n from pg_stat_xact_user_functions where funcname = 'student_tz'",
+    );
+    expect(rows[0].n).toBe(1);
+  } finally {
+    await db.query("rollback");
+  }
+});
+
 test("record_ai_message rejects negative tokens", async () => {
   await expect(db.query("select record_ai_message($1,-1,0)", [u])).rejects.toMatchObject({ code: "23514" });
   await expect(db.query("select record_ai_message($1,0,-1)", [u])).rejects.toMatchObject({ code: "23514" });
