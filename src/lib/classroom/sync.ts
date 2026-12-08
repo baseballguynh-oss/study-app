@@ -1,6 +1,6 @@
 import { errorLogFields } from "@/lib/log-error";
 import { isValidDateString, resolveTimeZone, zonedDateTimeToUtc } from "@/lib/time/local";
-import { cleanLine, cleanText, contentHash, safeClassroomLink } from "./text";
+import { cleanLine, cleanMaterial, cleanText, contentHash, MATERIALS_MAX, safeClassroomLink } from "./text";
 import { openToken, TokenBoxError } from "./token-box";
 import {
   GoogleError,
@@ -104,6 +104,7 @@ export async function syncUser(deps: SyncDeps, userId: string, timeZone: string,
       if (!course) continue;
       const title = cleanLine(g.title, ITEM_TITLE_MAX);
       const body = cleanText(g.body, ITEM_BODY_MAX);
+      const materials = g.materials.slice(0, MATERIALS_MAX).map((m) => cleanMaterial(m.title, m.link));
       const dueAt = g.kind === "coursework" ? dueAtOf(g.due, zone) : null;
       items.push({
         kind: g.kind,
@@ -114,7 +115,16 @@ export async function syncUser(deps: SyncDeps, userId: string, timeZone: string,
         dueAt,
         postedAt: g.postedAt,
         link: safeClassroomLink(g.link),
-        contentHash: contentHash([g.kind, title, body, g.kind === "coursework" ? rawDueKey(g.due) : ""]),
+        materials,
+        // Materials join the hash only when there are some, so an item without them keeps its pre-materials hash
+        // (no mass re-parse on deploy).
+        contentHash: contentHash([
+          g.kind,
+          title,
+          body,
+          g.kind === "coursework" ? rawDueKey(g.due) : "",
+          ...(materials.length > 0 ? [JSON.stringify(materials)] : []),
+        ]),
       });
     }
     const stored = await repo.upsertItems(userId, items);

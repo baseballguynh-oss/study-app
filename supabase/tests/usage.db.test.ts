@@ -17,7 +17,15 @@ afterEach(async () => {
   await db.end();
 });
 
+async function ensureThread(user: string, thread: string) {
+  await db.query("insert into chat_threads (id, user_id, mode, title) values ($1,$2,'guide','t') on conflict do nothing", [
+    thread,
+    user,
+  ]);
+}
+
 async function call(user: string, thread: string, now: string) {
+  await ensureThread(user, thread);
   const { rows } = await db.query("select * from consume_help_use($1,$2,$3)", [user, thread, now]);
   return rows[0] as { allowed: boolean; charged: boolean; remaining: number | null; resets_at: Date };
 }
@@ -94,8 +102,10 @@ test('a lowercase "america/new_york" resolves to the real zone (case-insensitive
 test("20 concurrent calls on separate connections allow exactly 3", async () => {
   const clients = await Promise.all(Array.from({ length: 20 }, () => connectSameDb(db)));
   extra.push(...clients);
+  const threads = clients.map(() => uuid());
+  for (const t of threads) await ensureThread(u, t);
   const res = await Promise.all(
-    clients.map((c) => c.query("select * from consume_help_use($1,$2,$3)", [u, uuid(), "2026-12-03T18:00:00Z"])),
+    clients.map((c, i) => c.query("select * from consume_help_use($1,$2,$3)", [u, threads[i], "2026-12-03T18:00:00Z"])),
   );
   expect(res.filter((r) => r.rows[0].allowed).length).toBe(3);
   expect(res.filter((r) => r.rows[0].charged).length).toBe(3);
@@ -109,6 +119,7 @@ test("20 concurrent calls on the same thread charge exactly once", async () => {
   const clients = await Promise.all(Array.from({ length: 20 }, () => connectSameDb(db)));
   extra.push(...clients);
   const t = uuid();
+  await ensureThread(u, t);
   const res = await Promise.all(
     clients.map((c) => c.query("select * from consume_help_use($1,$2,$3)", [u, t, "2026-12-03T18:00:00Z"])),
   );
@@ -116,11 +127,13 @@ test("20 concurrent calls on the same thread charge exactly once", async () => {
   expect(res.every((r) => r.rows[0].allowed)).toBe(true);
 });
 
-test("a grant on user A's thread does not make it free for user B", async () => {
+test("user B cannot use (or free-ride on) user A's thread", async () => {
   const b = await insertUser(db, { timezone: "UTC" });
   const t = uuid();
   await call(u, t, "2026-12-03T18:00:00Z");
-  expect((await call(b, t, "2026-12-03T18:00:00Z")).charged).toBe(true);
+  await expect(db.query("select * from consume_help_use($1,$2,$3)", [b, t, "2026-12-03T18:00:00Z"])).rejects.toThrow(
+    /THREAD_NOT_FOUND/,
+  );
 });
 
 test("authenticated students cannot call the usage functions", async () => {
@@ -140,7 +153,11 @@ test("anon cannot call the usage functions", async () => {
 test("service_role can call consume_help_use (is_premium runs as the definer)", async () => {
   await db.query("insert into subscriptions(user_id,status) values ($1,'active')", [u]);
   await asService(db);
-  const { rows } = await db.query("select * from consume_help_use($1,$2)", [u, uuid()]);
+  const t = uuid();
+  await resetRole(db);
+  await ensureThread(u, t);
+  await asService(db);
+  const { rows } = await db.query("select * from consume_help_use($1,$2)", [u, t]);
   expect(rows[0]).toMatchObject({ allowed: true, charged: false, remaining: null });
   await resetRole(db);
 });

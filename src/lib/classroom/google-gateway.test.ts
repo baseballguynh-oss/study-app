@@ -196,12 +196,81 @@ describe("listCourseWork", () => {
       title: "T1",
       body: "D1",
       link: "https://classroom.google.com/c/x/a/y",
+      materials: [],
       postedAt: "2026-11-01T00:00:00Z",
       updatedAt: "2026-12-01T00:00:00Z",
       due: { date: { year: 2026, month: 12, day: 9 }, time: { hours: 23, minutes: 59 } },
     });
     expect(b.link).toBeUndefined();
     expect(b.due).toBeUndefined();
+  });
+
+  it("maps drive, link, youtube and form materials", async () => {
+    const { gw } = harness(() =>
+      json({
+        courseWork: [
+          {
+            ...work(1),
+            materials: [
+              { driveFile: { driveFile: { id: "d", title: "Lab sheet", alternateLink: "https://drive.google.com/file/d/d/view" } } },
+              { link: { url: "https://example.org/read", title: "Reading" } },
+              { youtubeVideo: { id: "y", title: "Cells", alternateLink: "https://www.youtube.com/watch?v=y" } },
+              { form: { formUrl: "https://docs.google.com/forms/d/f/viewform", title: "Quiz" } },
+            ],
+          },
+          work(2),
+        ],
+      }),
+    );
+    const [a, b] = await gw.listCourseWork("t", "c1");
+    expect(a.materials).toEqual([
+      { title: "Lab sheet", link: "https://drive.google.com/file/d/d/view" },
+      { title: "Reading", link: "https://example.org/read" },
+      { title: "Cells", link: "https://www.youtube.com/watch?v=y" },
+      { title: "Quiz", link: "https://docs.google.com/forms/d/f/viewform" },
+    ]);
+    expect(b.materials).toEqual([]);
+  });
+
+  it("drops non-https links, falls back to Attachment and cuts titles to 200", async () => {
+    const { gw } = harness(() =>
+      json({
+        courseWork: [
+          {
+            ...work(1),
+            materials: [
+              { link: { url: "http://example.org/a", title: "Plain http" } },
+              { link: { url: "javascript:alert(1)", title: "Script" } },
+              { link: { title: "No url" } },
+              { driveFile: { driveFile: { id: "d", alternateLink: "https://drive.google.com/x" } } },
+              { link: { url: "https://example.org/long", title: "x".repeat(250) } },
+              { unknownKind: {} },
+            ],
+          },
+        ],
+      }),
+    );
+    const [a] = await gw.listCourseWork("t", "c1");
+    expect(a.materials).toEqual([
+      { title: "Plain http", link: null },
+      { title: "Script", link: null },
+      { title: "No url", link: null },
+      { title: "Attachment", link: "https://drive.google.com/x" },
+      { title: "x".repeat(200), link: "https://example.org/long" },
+    ]);
+  });
+
+  it("caps materials at 20 per item", async () => {
+    const { gw } = harness(() =>
+      json({
+        courseWork: [
+          { ...work(1), materials: Array.from({ length: 30 }, (_, i) => ({ link: { url: `https://e.org/${i}`, title: `M${i}` } })) },
+        ],
+      }),
+    );
+    const [a] = await gw.listCourseWork("t", "c1");
+    expect(a.materials).toHaveLength(20);
+    expect(a.materials[19].title).toBe("M19");
   });
 
   it("stops at items older than 60 days and does not fetch further pages", async () => {

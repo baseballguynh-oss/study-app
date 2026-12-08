@@ -173,6 +173,7 @@ export function supabaseClassroomRepo(admin: SupabaseClient): ClassroomRepo {
             posted_at: i.postedAt,
             link: i.link,
             content_hash: i.contentHash,
+            materials: i.materials,
           })),
         },
       );

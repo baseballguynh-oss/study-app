@@ -105,3 +105,32 @@ test("fakeRepo resetsAt option is returned", async () => {
   const r = await gateAi(fakeRepo({ usesLeft: 0, resetsAt }), { userId: "u", feature: "help", threadId: "t" });
   expect(r).toMatchObject({ body: { resetsAt: "2026-12-04T08:00:00.000Z" } });
 });
+
+test("free user at 15 session messages gets SESSION_LIMIT and is not charged", async () => {
+  const repo = fakeRepo({ usesLeft: 3, sessionMessages: 15 });
+  const r = await gateAi(repo, { userId: "u", feature: "help", threadId: "t" });
+  expect(r).toEqual({ ok: false, status: 402, body: { code: "UPGRADE_REQUIRED", reason: "SESSION_LIMIT" } });
+  expect(repo.calls.consumeHelpUse).toBe(0);
+});
+
+test("14 messages still passes", async () => {
+  const r = await gateAi(fakeRepo({ usesLeft: 3, sessionMessages: 14 }), { userId: "u", feature: "help", threadId: "t" });
+  expect(r.ok).toBe(true);
+});
+
+test("premium skips the session cap", async () => {
+  const repo = fakeRepo({ premium: true, sessionMessages: 40 });
+  const r = await gateAi(repo, { userId: "u", feature: "help", threadId: "t" });
+  expect(r).toMatchObject({ ok: true, premium: true });
+  expect(repo.calls.helpSessionMessages).toBe(0);
+});
+
+test("fair-use 429 resetsAt is the next UTC midnight of now", async () => {
+  const r = await gateAi(fakeRepo({ premium: true, messagesToday: 200, resetsAt: new Date("2030-01-01T00:00:00Z") }), {
+    userId: "u",
+    feature: "help",
+    threadId: "t",
+    now: new Date("2026-12-07T15:00:00Z"),
+  });
+  expect(r).toMatchObject({ status: 429, body: { resetsAt: "2026-12-08T00:00:00.000Z" } });
+});

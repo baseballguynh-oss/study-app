@@ -22,3 +22,14 @@ const CLASSROOM_PREFIX = "https://classroom.google.com/";
 export function safeClassroomLink(url: string | undefined): string | null {
   return url !== undefined && url.startsWith(CLASSROOM_PREFIX) ? url : null;
 }
+
+export const MATERIAL_TITLE_MAX = 200;
+export const MATERIALS_MAX = 20;
+
+/** One attachment: a single-line title (fallback "Attachment", 200 chars) and a link kept only if it is https. */
+export function cleanMaterial(title: string | undefined, link: string | undefined | null): { title: string; link: string | null } {
+  return {
+    title: cleanLine(title ?? "", MATERIAL_TITLE_MAX) || "Attachment",
+    link: typeof link === "string" && /^https:\/\/\S+$/.test(link) ? link : null,
+  };
+}

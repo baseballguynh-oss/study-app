@@ -86,3 +86,8 @@ test("AI_BACKGROUND_DAILY_BUDGET_USD is a non-negative number", () => {
     expect(() => parseServerEnv({ ...valid, AI_BACKGROUND_DAILY_BUDGET_USD: bad }), bad).toThrow(/AI_BACKGROUND_DAILY_BUDGET_USD/);
   }
 });
+test("CLAUDE_HELP_MODEL defaults to claude-sonnet-5-5", () => {
+  expect(parseServerEnv(valid).CLAUDE_HELP_MODEL).toBe("claude-sonnet-5-5");
+  expect(parseServerEnv({ ...valid, CLAUDE_HELP_MODEL: "" }).CLAUDE_HELP_MODEL).toBe("claude-sonnet-5-5");
+  expect(parseServerEnv({ ...valid, CLAUDE_HELP_MODEL: "x" }).CLAUDE_HELP_MODEL).toBe("x");
+});

@@ -4,6 +4,7 @@ import { useActionState, useRef, type FormEvent, type ReactNode } from "react";
 import { ErrorText } from "@/components/forms/error-text";
 import { shortLabel } from "@/components/forms/short-label";
 import { useKeepOnError } from "@/components/forms/use-keep-on-error";
+import { HelpButtons } from "@/components/help/help-buttons";
 import { ClassroomSource } from "@/components/planner/assignment-item";
 import { DoneCheckbox } from "@/components/planner/done-checkbox";
 import { Button } from "@/components/ui/button";
@@ -230,6 +231,7 @@ export function AssignmentRow({
             {whenText}
           </span>
           {synced ? <ClassroomSource link={assignment.link ?? null} title={assignment.title} /> : null}
+          {assignment.completed ? null : <HelpButtons assignmentId={assignment.id} title={assignment.title} />}
         </div>
       </div>
       {synced ? null : (

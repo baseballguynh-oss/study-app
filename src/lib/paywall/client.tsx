@@ -1,22 +1,39 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useState,
+  type ReactNode,
+} from "react";
 import { toast } from "sonner";
-import { UpgradeModal, type ParentLinkResult } from "@/components/paywall/upgrade-modal";
+import {
+  UpgradeModal,
+  type ParentLinkResult,
+} from "@/components/paywall/upgrade-modal";
 import { Toaster } from "@/components/ui/sonner";
 import type { FairUseBody, UpgradeRequiredBody } from "./types";
 
-type PaywallFetch = (input: RequestInfo, init?: RequestInit) => Promise<Response>;
+type PaywallFetch = (
+  input: RequestInfo,
+  init?: RequestInit,
+) => Promise<Response>;
 
 const PaywallContext = createContext<PaywallFetch | null>(null);
 
 export function usePaywallFetch(): PaywallFetch {
   const ctx = useContext(PaywallContext);
-  if (!ctx) throw new Error("usePaywallFetch must be used inside <PaywallProvider>");
+  if (!ctx)
+    throw new Error("usePaywallFetch must be used inside <PaywallProvider>");
   return ctx;
 }
 
-type ModalState = { open: boolean; reason: UpgradeRequiredBody["reason"]; resetsAt?: string };
+type ModalState = {
+  open: boolean;
+  reason: UpgradeRequiredBody["reason"];
+  resetsAt?: string;
+};
 
 async function readBody(res: Response): Promise<unknown> {
   try {
@@ -27,7 +44,10 @@ async function readBody(res: Response): Promise<unknown> {
 }
 
 export function PaywallProvider({ children }: { children: ReactNode }) {
-  const [modal, setModal] = useState<ModalState>({ open: false, reason: "DAILY_LIMIT" });
+  const [modal, setModal] = useState<ModalState>({
+    open: false,
+    reason: "DAILY_LIMIT",
+  });
 
   const paywallFetch = useCallback<PaywallFetch>(async (input, init) => {
     const res = await fetch(input, init);
@@ -67,26 +87,27 @@ export function PaywallProvider({ children }: { children: ReactNode }) {
     toast("Couldn't start checkout. Please try again.");
   }, []);
 
-  const onAskParent = useCallback(async (parentEmail: string): Promise<ParentLinkResult> => {
-    try {
-      const res = await fetch("/api/billing/parent-link", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ parentEmail }),
-      });
-      if (res.ok) return "sent";
-      if (res.status === 429) return "rate_limited";
-      if (res.status === 409) return "already_premium";
-    } catch {
-      // fall through
-    }
-    return "error";
-  }, []);
-
-  const value = useMemo(() => paywallFetch, [paywallFetch]);
+  const onAskParent = useCallback(
+    async (parentEmail: string): Promise<ParentLinkResult> => {
+      try {
+        const res = await fetch("/api/billing/parent-link", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ parentEmail }),
+        });
+        if (res.ok) return "sent";
+        if (res.status === 429) return "rate_limited";
+        if (res.status === 409) return "already_premium";
+      } catch {
+        // fall through
+      }
+      return "error";
+    },
+    [],
+  );
 
   return (
-    <PaywallContext.Provider value={value}>
+    <PaywallContext.Provider value={paywallFetch}>
       {children}
       <UpgradeModal
         open={modal.open}

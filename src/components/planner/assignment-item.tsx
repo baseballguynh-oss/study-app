@@ -1,3 +1,4 @@
+import { HelpButtons } from "@/components/help/help-buttons";
 import { shortLabel } from "@/components/forms/short-label";
 import type { FormAction } from "@/lib/actions/form-state";
 import type { Assignment } from "@/lib/planner/types";
@@ -34,6 +35,7 @@ export function AssignmentItem({
           {whenText}
         </span>
         {a.source === "classroom" ? <ClassroomSource link={a.link} title={a.title} /> : null}
+        {done ? null : <HelpButtons assignmentId={a.id} title={a.title} />}
       </div>
     </li>
   );

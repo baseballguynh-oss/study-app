@@ -13,17 +13,17 @@ Work found during Plan 1 that was deliberately left for later. Each later plan's
 
 ## Plan 4 — Homework help & tutor
 
-- CARRY: every AI handler must call `record_ai_message` after each model reply (also Plan 6). (Task 6)
-- CARRY: bad or missing `threadId` gives 503, not 400; validate it as a UUID or use a typed error in the help routes. (Task 6)
-- CARRY: server-minted, stable thread ids with an ownership check (FK `help_use_grants.thread_id` → `chat_threads`); per-session 15-message free cap counter; `recordUsage` callback in the `withAiGate` ctx; client handling for 503/401/403. (Milestone B)
-- `withAiGate` drops the Next route context (`{ params }`); fix before the help routes. (Milestone B)
-- `getThreadId` receives the live request, so the body is consumed; pass `req.clone()`. (Task 6)
-- `record_ai_message` accepts negative token counts; add a check. (Task 5)
-- `FREE_DAILY_HELP_USES` is unused; the limit 3 is hard-coded in SQL and the modal (add a drift test). (Milestone B)
-- Untested: 0 uses left but continuing today's thread; premium → free mid-day; a subscription row with null status. (Milestone B)
-- The modal's reset time has no date in the UTC fallback; `nextUtcMidnight` is duplicated. (Milestone B)
-- The gate test asserts the fake's `resetsAt`, not the fair-use `resetsAt`; the admin client is rebuilt per request. (Task 6)
-- Upgrade modal: "sending" sticks if `onAskParent` rejects; ruling 3 (in-modal parent form copy) is not really tested; untested paths (parent 409 / error / reject, Back, reset on reopen, no `resetsAt`); an invalid `resetsAt` shows "Invalid Date"; `role=status` is inserted already populated; a no-op `useMemo`. (Task 7)
+- CARRY: every AI handler must call `record_ai_message` after each model reply (also Plan 6). (Task 6) DONE in Plan 4 Tasks 2/5.
+- CARRY: bad or missing `threadId` gives 503, not 400; validate it as a UUID or use a typed error in the help routes. (Task 6) DONE in Plan 4 Tasks 2/5.
+- CARRY: server-minted, stable thread ids with an ownership check (FK `help_use_grants.thread_id` → `chat_threads`); per-session 15-message free cap counter; `recordUsage` callback in the `withAiGate` ctx; client handling for 503/401/403. (Milestone B) DONE in Plan 4 Tasks 1/2/5/9.
+- `withAiGate` drops the Next route context (`{ params }`); fix before the help routes. (Milestone B) DONE in Plan 4 Task 2.
+- `getThreadId` receives the live request, so the body is consumed; pass `req.clone()`. (Task 6) DONE in Plan 4 Task 2.
+- `record_ai_message` accepts negative token counts; add a check. (Task 5) DONE in Plan 4 Task 1.
+- `FREE_DAILY_HELP_USES` is unused; the limit 3 is hard-coded in SQL and the modal (add a drift test). (Milestone B) DONE in Plan 4 Task 1 (drift test); the modal now uses the constant in Task 10.
+- Untested: 0 uses left but continuing today's thread; premium → free mid-day; a subscription row with null status. (Milestone B) DONE in Plan 4 Task 1.
+- The modal's reset time has no date in the UTC fallback; `nextUtcMidnight` is duplicated. (Milestone B) DONE in Plan 4 Tasks 10/2 (modal date in Task 10, dedupe in Task 2).
+- The gate test asserts the fake's `resetsAt`, not the fair-use `resetsAt`; the admin client is rebuilt per request. (Task 6) DONE in Plan 4 Task 2.
+- Upgrade modal: "sending" sticks if `onAskParent` rejects; ruling 3 (in-modal parent form copy) is not really tested; untested paths (parent 409 / error / reject, Back, reset on reopen, no `resetsAt`); an invalid `resetsAt` shows "Invalid Date"; `role=status` is inserted already populated; a no-op `useMemo`. (Task 7) DONE in Plan 4 Task 10.
 
 ## Plan 5 — Nudges
 
@@ -47,7 +47,7 @@ Work found during Plan 1 that was deliberately left for later. Each later plan's
 - A "past_due → update your card" hint in the billing UI (past_due currently shows "Premium / Renews on"). (Task 10, Final review)
 - Concurrent first checkouts can create two Stripe customers for one student. (Task 8, Final review)
 - Capability tokens (`/pay/<token>`, `/pay/manage/<token>`) appear in the host's request logs; cover this in the privacy checklist (log retention / redaction). (Final review)
-- Upgrade button in-flight guard: a double-click starts two Checkout sessions (Plan 4 client work, but required before live keys). (Task 7, Final review)
+- Upgrade button in-flight guard: a double-click starts two Checkout sessions (Plan 4 client work, but required before live keys). (Task 7, Final review) DONE in Plan 4 Task 10.
 
 ### Other billing and launch minors
 
@@ -137,3 +137,19 @@ Found in the Plan 2 reviews and deliberately left. Fix the first group before AI
 - `candidatePrompt` "an" uses the first letter, not the sound ("an Unit test").
 - A candidate edit date with `min=today` blocks Save for a candidate dated yesterday (only reachable when a page is left open past midnight).
 - `src/lib/billing/supabase-repo.ts` keeps its own `check()` (no Postgres code on the error); fold it into `src/lib/supabase/errors.ts` when billing is next touched.
+
+## From Plan 4 (left for later; triaged as acceptable by the final review)
+
+- Whitespace-only model text: the server forwards blank text lines, and the client treats them as a saved partial. Use `streamed.trim()` on both sides.
+- `ReadableStream` has no `cancel()`. It relies on `req.signal` for client disconnects.
+- The 3-files-per-thread cap is read-then-insert. A concurrent upload could exceed it.
+- Uploads have no per-user cap, and "New tutor chat" creates a thread on every click. Storage objects are not removed when threads cascade-delete; account deletion must remove `${userId}/`.
+- Premium requests aborted before any text don't count toward the 200-message fair-use cap.
+- Classroom material titles go into the prompt outside the `<assignment>` data tags.
+- `pendingFiles` is lost on reload, so an empty send stays disabled until the student types.
+- `aria-live` on the whole message list churns while a reply streams. Consider `aria-busy`.
+- Answer-mode `max_tokens` is 4000, chosen without a timed live call. Time a long answer once real keys exist.
+- Test tidy-ups:
+  - the `replayingClient` copy in two db tests (extract it to `test/db/`);
+  - formatting churn in the paywall files;
+  - weak or duplicate assertions noted in reviews.
