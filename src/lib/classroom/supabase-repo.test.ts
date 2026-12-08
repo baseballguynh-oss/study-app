@@ -224,6 +224,7 @@ describe("items", () => {
     postedAt: "2026-12-01T09:00:00.000Z",
     link: "https://classroom.google.com/w1",
     contentHash: "h1",
+    materials: [{ title: "Lab sheet", link: "https://drive.google.com/x" }],
   };
 
   test("upsertItems sends snake_case rows to upsert_classroom_items and keys the result kind:classroomId", async () => {
@@ -254,6 +255,7 @@ describe("items", () => {
       posted_at: "2026-12-01T09:00:00.000Z",
       link: "https://classroom.google.com/w1",
       content_hash: "h1",
+      materials: [{ title: "Lab sheet", link: "https://drive.google.com/x" }],
     };
     expect(queries).toEqual([
       [

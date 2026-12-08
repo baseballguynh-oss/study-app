@@ -8,6 +8,7 @@ import {
   type GCourse,
   type GItem,
   type GSubmission,
+  type Material,
   type ParseStatus,
   type TestDetector,
 } from "./types";
@@ -97,6 +98,7 @@ export type FakeItem = {
   dueAt: string | null;
   postedAt: string;
   link: string | null;
+  materials: Material[];
   contentHash: string;
   parsedHash: string | null;
   parseStatus: "pending" | ParseStatus;
@@ -268,6 +270,7 @@ export function fakeClassroomRepo(seed: Partial<FakeClassroomState> = {}): { rep
           dueAt: i.dueAt,
           postedAt: i.postedAt,
           link: i.link,
+          materials: i.materials,
           contentHash: i.contentHash,
         };
         const existing = state.items.find((x) => x.userId === userId && x.kind === i.kind && x.classroomId === i.classroomId);

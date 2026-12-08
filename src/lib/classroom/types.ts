@@ -1,5 +1,8 @@
 export type GCourse = { id: string; name: string };
 
+/** An attachment of a coursework item or announcement: only its title and (https) link are kept, never its content. */
+export type Material = { title: string; link: string | null };
+
 export type GItem = {
   kind: "coursework" | "announcement";
   id: string;
@@ -7,6 +10,8 @@ export type GItem = {
   title: string;
   body: string;
   link?: string;
+  /** At most 20; links are https only. */
+  materials: Material[];
   postedAt: string; // ISO
   updatedAt: string; // ISO
   /** UTC per Google. */
@@ -86,6 +91,7 @@ export type ItemUpsert = {
   dueAt: string | null;
   postedAt: string;
   link: string | null;
+  materials: Material[];
   contentHash: string;
 };
 

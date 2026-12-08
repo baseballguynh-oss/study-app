@@ -275,6 +275,7 @@ const itemOf = (courseId: string, over: Partial<ItemUpsert> = {}): ItemUpsert =>
   postedAt: "2026-12-01T09:00:00.000Z",
   link: "https://classroom.google.com/c/w1",
   contentHash: "h1",
+  materials: [],
   ...over,
 });
 const parseState = async (id: string) =>
@@ -306,6 +307,24 @@ describe("upsertItems", () => {
     const next = await repo.upsertItems(a, [itemOf(c, { contentHash: "h2" })]);
     expect(next).toEqual(new Map([["coursework:w1", { id, changed: true }]]));
     expect(await parseState(id)).toMatchObject({ parse_status: "pending", parse_attempts: 0, parse_started_at: null });
+  });
+
+  test("upsert writes materials on insert and on update; a missing key is an empty list", async () => {
+    const c = await course();
+    const mats = [{ title: "Lab sheet", link: "https://drive.google.com/x" }, { title: "Old", link: null }];
+    const read = async () =>
+      (await q<{ materials: unknown }>("select materials from classroom_items where user_id = $1 and classroom_id = 'w1'", [a]))[0].materials;
+    await repo.upsertItems(a, [itemOf(c, { materials: mats })]);
+    expect(await read()).toEqual(mats);
+    await repo.upsertItems(a, [itemOf(c, { contentHash: "h2", materials: [{ title: "New", link: null }] })]);
+    expect(await read()).toEqual([{ title: "New", link: null }]);
+    await q("select public.upsert_classroom_items($1, $2::jsonb)", [
+      a,
+      JSON.stringify([
+        { kind: "coursework", classroom_id: "w1", course_id: c, title: "Essay", body: "b", due_at: null, posted_at: "2026-12-01T09:00:00Z", link: null, content_hash: "h3" },
+      ]),
+    ]);
+    expect(await read()).toEqual([]);
   });
 
   test("rejects an item whose course belongs to another user, and writes nothing", async () => {

@@ -47,6 +47,7 @@ describe("fakeClassroomRepo", () => {
     dueAt: "2026-12-10T23:59:00.000Z",
     postedAt: "2026-12-01T09:00:00.000Z",
     link: null,
+    materials: [],
     contentHash: "h1",
     ...over,
   });

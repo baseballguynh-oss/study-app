@@ -5,7 +5,9 @@ import {
   type GItem,
   type GSubmission,
   type ListCourseWorkOptions,
+  type Material,
 } from "./types";
+import { cleanMaterial, MATERIALS_MAX } from "./text";
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
@@ -49,6 +51,30 @@ function statusError(status: number): GoogleError {
 function firstLine(text: string): string {
   const line = text.split(/\r\n|\r|\n/).find((l) => l.trim() !== "") ?? "";
   return [...line.trim()].slice(0, TITLE_MAX).join("");
+}
+
+/** Google's attachment kinds and the field each keeps its link in. */
+const MATERIAL_KINDS: { read: (m: Json) => Json | undefined; link: "alternateLink" | "url" | "formUrl" }[] = [
+  { read: (m) => (isObject(m.driveFile) && isObject(m.driveFile.driveFile) ? m.driveFile.driveFile : undefined), link: "alternateLink" },
+  { read: (m) => (isObject(m.link) ? m.link : undefined), link: "url" },
+  { read: (m) => (isObject(m.youtubeVideo) ? m.youtubeVideo : undefined), link: "alternateLink" },
+  { read: (m) => (isObject(m.form) ? m.form : undefined), link: "formUrl" },
+];
+
+function mapMaterials(raw: unknown): Material[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Material[] = [];
+  for (const m of raw) {
+    if (!isObject(m)) continue;
+    for (const k of MATERIAL_KINDS) {
+      const o = k.read(m);
+      if (!o) continue;
+      out.push(cleanMaterial(str(o.title), str(o[k.link]) ?? str(o.alternateLink)));
+      break;
+    }
+    if (out.length >= MATERIALS_MAX) break;
+  }
+  return out;
 }
 
 function mapDue(w: Json): GItem["due"] {
@@ -191,6 +217,7 @@ export function googleClassroomGateway(opts: GoogleGatewayOptions): ClassroomGat
       courseId,
       title: "",
       body: "",
+      materials: mapMaterials(r.materials),
       postedAt: str(r.creationTime) ?? updatedAt,
       updatedAt,
     };

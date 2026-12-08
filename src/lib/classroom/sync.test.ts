@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { syncUser } from "./sync";
+import { contentHash } from "./text";
 import { fakeClassroomGateway, fakeClassroomRepo, type FakeSeed } from "./test-fakes";
 import { sealToken } from "./token-box";
 import { GoogleError, type GItem } from "./types";
@@ -19,6 +20,7 @@ const work = (id: string, over: Partial<GItem> = {}): GItem => ({
   courseId: "c1",
   title: `Work ${id}`,
   body: `Body ${id}`,
+  materials: [],
   postedAt: "2026-12-01T09:00:00.000Z",
   updatedAt: "2026-12-01T09:00:00.000Z",
   due: { date: { year: 2026, month: 12, day: 10 }, time: { hours: 15, minutes: 30 } },
@@ -30,6 +32,7 @@ const ann = (id: string, over: Partial<GItem> = {}): GItem => ({
   courseId: "c1",
   title: `Note ${id}`,
   body: `Announcement ${id}`,
+  materials: [],
   postedAt: "2026-12-02T09:00:00.000Z",
   updatedAt: "2026-12-02T09:00:00.000Z",
   ...over,
@@ -123,6 +126,54 @@ describe("syncUser", () => {
     await t.run();
     expect(t.state.items.find((i) => i.classroomId === "w1")!.link).toBe("https://classroom.google.com/c/x/a/y");
     expect(t.state.items.find((i) => i.classroomId === "w2")!.link).toBeNull();
+  });
+
+  it("stores materials", async () => {
+    const materials = [
+      { title: "Lab sheet", link: "https://drive.google.com/x" },
+      { title: "Old handout", link: null },
+    ];
+    const t = setup(seed({ coursework: { c1: [work("w1", { materials }), work("w2")] } }));
+    await t.run();
+    expect(t.state.items.find((i) => i.classroomId === "w1")!.materials).toEqual(materials);
+    expect(t.state.items.find((i) => i.classroomId === "w2")!.materials).toEqual([]);
+  });
+
+  it("keeps only https material links, a title fallback and at most 20 in what it stores", async () => {
+    const materials = [
+      { title: "A", link: "http://insecure.example/" },
+      { title: "  ", link: "https://ok.example/" },
+      ...Array.from({ length: 25 }, (_, i) => ({ title: `M${i}`, link: null })),
+    ];
+    const t = setup(seed({ coursework: { c1: [work("w1", { materials })] } }));
+    await t.run();
+    const stored = t.state.items[0].materials;
+    expect(stored).toHaveLength(20);
+    expect(stored.slice(0, 2)).toEqual([
+      { title: "A", link: null },
+      { title: "Attachment", link: "https://ok.example/" },
+    ]);
+  });
+
+  it("a materials change changes the hash and re-pends the item; no materials keeps the pre-materials hash", async () => {
+    const s = seed({ coursework: { c1: [work("w1")] }, announcements: { c1: [] } });
+    const t = setup(s);
+    await t.run();
+    const item = () => t.state.items.find((i) => i.classroomId === "w1")!;
+    // Pinned: the hash an item without materials had before materials existed (so no mass re-parse on deploy).
+    expect(item().contentHash).toBe(contentHash(["coursework", "Work w1", "Body w1", "2026-12-10 15:30"]));
+    const before = item().contentHash;
+    t.state.items[0].parseStatus = "done";
+
+    s.coursework!.c1 = [work("w1", { materials: [{ title: "Lab sheet", link: "https://drive.google.com/x" }] })];
+    await t.run();
+    expect(item().contentHash).not.toBe(before);
+    expect(item().parseStatus).toBe("pending");
+    const withOne = item().contentHash;
+
+    s.coursework!.c1 = [work("w1", { materials: [{ title: "Lab sheet", link: "https://drive.google.com/y" }] })];
+    await t.run();
+    expect(item().contentHash).not.toBe(withOne);
   });
 
   it("a second identical sync changes nothing; editing one announcement changes exactly that one", async () => {

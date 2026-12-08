@@ -28,6 +28,7 @@ function item(over: Partial<FakeItem> = {}): FakeItem {
     dueAt: null,
     postedAt: "2026-12-04T15:00:00.000Z", // Friday
     link: null,
+    materials: [],
     contentHash: `hash-${n}`,
     parsedHash: null,
     parseStatus: "pending",
