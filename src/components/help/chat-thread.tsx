@@ -127,10 +127,12 @@ export function ChatThread(props: ChatThreadProps) {
     setDraft("");
 
     let streamed = "";
-    // Restores the draft; drops the optimistic message unless a partial reply was saved with it.
+    // Nothing streamed: nothing was saved, so drop the optimistic message and restore the draft to retry. Some text
+    // streamed: the server saved the message with the partial reply, so keep both and leave the draft cleared (a
+    // resend would store the message twice and count twice against the cap).
     const fail = (message: ReactNode | null) => {
-      setDraft(draft);
       if (streamed === "") {
+        setDraft(draft);
         setBubbles((b) => b.filter((x) => x.key !== userKey));
       } else {
         setBubbles((b) => [...b, { key: `local-${++nextKey.current}`, role: "assistant", content: streamed, incomplete: true }]);

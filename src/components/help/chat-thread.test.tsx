@@ -34,6 +34,7 @@ function liveStream() {
     response: new Response(body, { status: 200, headers: { "content-type": "application/x-ndjson" } }),
     push: (line: unknown) => controller.enqueue(encoder.encode(`${JSON.stringify(line)}\n`)),
     close: () => controller.close(),
+    error: (err: unknown) => controller.error(err),
   };
 }
 
@@ -198,6 +199,37 @@ test("an error after some text keeps the partial reply marked cut off", async ()
   const items = within(messageList()).getAllByRole("listitem");
   expect(items.map((i) => i.textContent)).toEqual(["Hi", expect.stringContaining("Half an answer")]);
   expect(items[1]).toHaveTextContent("(reply cut off)");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Something went wrong. Your use wasn't spent if nothing was answered. Try again.",
+  );
+  // The server saved the message with the partial reply, so the draft is not restored (no double send).
+  expect(composer()).toHaveValue("");
+});
+
+test("a dropped stream after some text keeps both bubbles and clears the draft", async () => {
+  const { user } = setup();
+  const live = liveStream();
+  fetchMock.mockResolvedValueOnce(live.response);
+  await send(user, "Hi");
+  live.push({ type: "text", text: "Half an answer" });
+  expect(await within(messageList()).findByText("Half an answer")).toBeInTheDocument();
+  live.error(new TypeError("network error"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Help isn't available right now. Try again in a bit.");
+  const items = within(messageList()).getAllByRole("listitem");
+  expect(items.map((i) => i.textContent)).toEqual(["Hi", expect.stringContaining("Half an answer")]);
+  expect(items[1]).toHaveTextContent("(reply cut off)");
+  expect(composer()).toHaveValue("");
+  expect(composer()).toBeEnabled();
+});
+
+test("a dropped stream before any text restores the draft", async () => {
+  const { user } = setup();
+  const live = liveStream();
+  fetchMock.mockResolvedValueOnce(live.response);
+  await send(user, "Hi");
+  live.error(new TypeError("network error"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Help isn't available right now. Try again in a bit.");
+  expect(within(messageList()).queryAllByRole("listitem")).toHaveLength(0);
   expect(composer()).toHaveValue("Hi");
 });
 
